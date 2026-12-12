@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>山河铁道 · LinesBuilder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><canvas id="logo" width="44" height="30"></canvas><div>山河铁道<small>LINES BUILDER</small></div></div>
+  <div class="stats">
+    <div><canvas data-art="money"></canvas><div>可用资金<strong id="funds"></strong></div></div>
+    <div><canvas data-art="rail"></canvas><div>铁路里程<strong id="distance"></strong></div></div>
+    <div><canvas data-art="station"></canvas><div>已建车站<strong id="stations"></strong></div></div>
+  </div>
+  <div class="sys"><button id="sound" title="音效"></button><button id="help" title="玩法说明"></button><button id="settings" title="游戏设置"></button></div>
+</header>
+<main>
+  <canvas id="map"></canvas><div id="towns"></div>
+  <button id="region" class="paper" title="查看地图与建设进度"><canvas data-art="land"></canvas><b></b><span></span></button>
+  <section id="zoom"><button title="放大地图" id="plus">＋</button><button title="缩小地图" id="minus">−</button><button title="回到全图" id="center"></button></section>
+  <aside id="info" class="paper"></aside>
+  <nav class="paper"></nav>
+  <div id="scale"><span></span><b></b></div>
+</main>
+<div id="drive" hidden>
+  <canvas id="view"></canvas>
+  <div id="trip" class="paper"></div>
+  <button id="exit" class="paper">暂停</button>
+  <section id="dash">
+    <div class="speed"><strong id="speed"></strong> km/h</div>
+    <div id="signals"></div>
+    <div id="levers"><button data-key="down">制动 <small>↓</small></button><button data-key="up">牵引 <small>↑</small></button><button id="auto">自动驾驶</button><button id="horn" title="鸣笛">鸣笛</button></div>
+  </section>
+</div>
+<dialog class="paper"><div id="dialogBody"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="art.js"></script>
+<script src="terrain.js"></script>
+<script src="game.js"></script>
+<script src="drive.js"></script>
+</body>
+</html>
