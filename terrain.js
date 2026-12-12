@@ -1,7 +1,7 @@
 'use strict';
 const W=840,H=460,PX=340,PY=190,MW=W+PX*2,MH=H+PY*2;
-const maps=['丘陵盆地','高山峡谷','江河湖区'];
-const terrainNames=['平原','林地','隧道','桥梁','丘陵'];
+const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原'];
+const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地'];
 let towns,land,water,world,glints,noiseGrid,elevation,moisture,regionName;
 const cell=(x,y)=>round(x)+PX+(round(y)+PY)*MW;
 const terrain=(x,y)=>land[cell(x,y)]||0;
@@ -15,8 +15,8 @@ function noise(x,y,k){
   return (noiseGrid[n+i]*(1-a)+noiseGrid[n+r]*a)*(1-b)+(noiseGrid[m+i]*(1-a)+noiseGrid[m+r]*a)*b
 }
 // Rivers share junction coordinates. Subdivide each reach into a winding polyline.
-function drainage(kind){
-  const wet=kind===2?1.35:kind===1?.72:1;
+function drainage(kind,difficulty){
+  const wet=[1,.82,1.42,.55,.9][kind]*[.7,1,1.28][difficulty];
   function stamp(x,y,r,aspect=1){
     let limit=r+44;
     for(let v=max(-PY,Math.floor(y-limit));v<=min(H+PY-1,y+limit);v++){
@@ -51,13 +51,15 @@ function drainage(kind){
     }
   }
 }
-function landscape(kind){
+function landscape(kind,difficulty){
   const n=MW*MH;
   land=new Uint8Array(n);water=new Float32Array(n).fill(52);
   elevation=new Float32Array(n);moisture=new Float32Array(n);
-  drainage(kind);
+  drainage(kind,difficulty);
   let angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
-  const bias=[.01,.13,-.045][kind];
+  const bias=[.01,.13,-.045,-.035,.018][kind]+[-.14,0,.105][difficulty];
+  const flip=rng()<.5;
+  const climatic=[.13,.15,.11,.67,.1][kind],frozen=[.125,.155,.09,.08,.7][kind];
   for(let y=-PY,i=0;y<H+PY;y++)for(let x=-PX;x<W+PX;x++,i++){
     let f=noise(x,y,4),g=noise(x-573,y,14);
     let d=water[i]+(f-.5)*1.65+(g-.5)*min(8,abs(water[i])*.35+1);
@@ -76,15 +78,20 @@ function landscape(kind){
     let valley=sat(d/44),mask=valley*valley*(3-2*valley);
     let z=(15+noise(x,y,48)*120+g*37)*sat(d*.15)+
       Math.pow(mass,2.15)*mask*(520+1470*ridge);
+    z*=[.59,1,1.16][difficulty];
     elevation[i]=z;
     let moist=.55*noise(x-89,y,34)+.29*noise(x,y-89,13)+.16*f;
     moisture[i]=moist;
-    land[i]=z>875?2:z>325?4:moist>.535?1:0
+    const latitude=(flip?H-y:y)/H+(noise(x+173,y,92)-.5)*.33+(g-.5)*.067;
+    const arid=(flip?x:W-x)/W+(noise(x,y+422,93)-.5)*.38+(g-.5)*.054;
+    land[i]=z>875?2:latitude<frozen?6:arid<climatic&&d>7?5:
+      d<10&&moist>.555?7:z>325?4:moist>.535?1:0;
+    if(land[i]===5)elevation[i]+=8+7*Math.sin(x*.32+y*.09+g*3);
   }
 }
 const placeNames='云溪 鹿鸣 松林 澄江 白鹭 望川 江宁 长桥 竹海 松阳 东湖 龙泉 南安 西原 金陵 雁回 清远 玉山 石门 鹤岭 玉泉 枫林 青石 南江 九溪 北塘 柳湾 柏林 落霞 平湖 青浦 新丰 水口 临川 临海 锦城 北山 江湾 金谷 双桥 青岚 百合 香山 桐城 槐安 星川 龙津 南浦 宁川 云岭 安平 河阳 水岸 大同 青云 桃源'.split(' ');
-function settlements(){
-  const names=placeNames.slice(),count=rand(18,22);
+function settlements(count){
+  const names=placeNames.slice();
   regionName=names.splice(rand(0,names.length-1),1)[0]+pick(['郡','州','地区','府']);
   towns=[];
   // Farthest-point placement with preference for river terraces and low valleys.
@@ -114,9 +121,9 @@ function settlements(){
     }
   }
 }
-function createWorld(seed,kind=0){
+function createWorld(seed,kind=0,count=20,difficulty=1){
   rng=random(seed);noiseGrid=Float32Array.from({length:66000},rng);
-  landscape(kind);settlements();renderWorld()
+  landscape(kind,difficulty);settlements(count);renderWorld()
 }
 
 // Relief is lit from the northwest using the derivatives of the elevation field.
@@ -144,6 +151,13 @@ function renderWorld(){
       if(d<2){let shore=sat(1-d*.5);r+=(224-r)*shore;g+=(210-g)*shore;b+=(158-b)*shore}
       r+=(156+grass*.42-r)*stone;g+=(145+grass*.48-g)*stone;b+=(127+grass*.67-b)*stone;
       r+=(239-r)*snow;g+=(245-g)*snow;b+=(249-b)*snow;
+      if(land[i]===5){
+        const dune=8*Math.sin(x*.32+y*.09+noise(x,y,16)*3)+noise(x,y,10)*16;
+        r=212+dune;g=159+dune;b=89+dune;
+      }else if(land[i]===6){
+        let ice=noise(x,y,15)*32+noise(x,y,4)*12;
+        r=157+ice;g=187+ice;b=197+ice
+      }else if(land[i]===7){r=77+grass;g=138+grass;b=119+grass}
       let shade=max(0,.90-lum);
       r=r*lum;g=g*lum+shade*14;b=b*lum+shade*48
     }
@@ -156,7 +170,7 @@ function renderWorld(){
   for(let town of towns)farms(town);
   for(let y=-PY;y<H+PY;y+=2)for(let x=-PX;x<W+PX;x+=2){
     let u=x+rng()*2,v=y+rng()*2,i=cell(u,v),t=land[i];
-    if(t===3||water[i]<2||elevation[i]>1050||rng()>sat((moisture[i]-.46)*5.1)*.81)continue;
+    if(t>=5||t===3||water[i]<2||elevation[i]>1050||rng()>sat((moisture[i]-.46)*5.1)*.81)continue;
     let k=.6+rng()*1.12;
     ctx.fillStyle='rgba(28,47,38,.40)';ctx.beginPath();ctx.ellipse(u+1,v+.5,k*1.8,k*.83,.5,0,7);ctx.fill();
     let col=round(24+noise(x,y,10)*34+rng()*23);
@@ -173,7 +187,7 @@ function farms({x,y}){
     let u=i*10,v=j*7;
     if(Math.hypot(u,v*1.3)>rand(19,46)||rng()<.27)continue;
     let k=cell(x+u*Math.cos(angle)-v*Math.sin(angle),y+v*Math.cos(angle)+u*Math.sin(angle));
-    if(water[k]<8||elevation[k]>460)continue;
+    if(land[k]>=5||water[k]<8||elevation[k]>460)continue;
     ctx.fillStyle=pick(['#c4b768','#aab661','#d8b25a','#839e44','#d5c978','#97a454','#9db466']);
     ctx.fillRect(u-4.85,v-3.4,9.7,6.8);
     ctx.fillStyle='rgba(101,88,41,.24)';

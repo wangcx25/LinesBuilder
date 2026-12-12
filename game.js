@@ -14,15 +14,15 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.2',unit=.1;
-function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0]){
-  return {kind,seed,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
-let state=fresh(0),persistent=true;
+const saveKey='linesbuilder.web.3',unit=.1;
+function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
+  return {kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
+let state=null,persistent=true;
 try{let data=JSON.parse(localStorage.getItem(saveKey));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
 let audioCtx;
 function tone(hz=530,duration=.08,type='sine',delay=0,vol=.06){
-  if(!state.sound)return;
+  if(!state?.sound)return;
   try{
     audioCtx??=new AudioContext();
     if(audioCtx.state==='suspended')audioCtx.resume();
@@ -42,30 +42,65 @@ const fmt=n=>n.toLocaleString('zh-CN'), money=n=>fmt(n)+' 万',km=n=>n.toFixed(1
 const has=i=>state.stations.includes(i),stationCost=i=>80+Math.ceil(towns[i].pop*5);
 const existing=(a,b)=>state.lines.find(l=>l.a===a&&l.b===b||l.b===a&&l.a===b);
 const label=l=>towns[l.a].name+' → '+towns[l.b].name;
-let mode=0,sel=[],route=null,via=false,tracks=[],driving=false,zoom=1,cx=420,cy=224,scale,mw,mh;
+let mode=0,sel=[],route=null,tracks=[],driving=false,zoom=1,cx=420,cy=224,scale,mw,mh;
 let offsetX,offsetY,drag=null,markTime=0;
-function survey(a,b,mid=null){
-  // Sampling in a fixed direction keeps terrain boundaries and prices identical both ways.
+let undo=[],fold=false;
+function survey(a,b,nodes=[]){
+  // Evaluate both travel directions on one sampling grid, including cell boundaries.
   if(a>b){
-    const l=survey(b,a,mid);
-    return {...l,a,b,points:l.points.reverse().map(p=>({...p,len:l.len-p.len}))}
-  }
-  const A=towns[a],B=towns[b],points=[],lengths=terrainNames.map(()=>0);
-  const M=mid||{x:(A.x+B.x)/2,y:(A.y+B.y)/2};
-  let n=Math.ceil(2*(Math.hypot(M.x-A.x,M.y-A.y)+Math.hypot(M.x-B.x,M.y-B.y)));
-  let len=0,price=0,last=-1;
-  for(let i=0;i<=n;i++){
-    let u=i/n,v=1-u;
-    const coord=k=>A[k]*v*(1-2*u)+M[k]*4*u*v+B[k]*u*(2*u-1);
-    let x=coord('x'),y=coord('y'),t=terrain(x,y);
-    if(i){
-      const p=points[i-1],d=Math.hypot(x-p.x,y-p.y)*unit;
-      lengths[t]+=d;len+=d;price+=d*[13,19,62,47,31][t]+(last!==t&&(t===2||t===3)?25:0)
+    const line=survey(b,a,nodes.slice().reverse());
+    line.points.reverse();
+    for(const p of line.points){
+      p.segment=nodes.length-p.segment;
+      p.len=line.len-p.len
     }
-    points.push({x,y,t,len,h:altitude(x,y)});last=t
+    return {...line,a,b,nodes}
   }
-  return {a,b,mid,points,lengths,len,price:Math.ceil(price)}
+  const keys=[towns[a],...nodes,towns[b]],points=[],lengths=terrainNames.map(()=>0);
+  let len=0,price=0,last=-1;
+  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  // Piecewise cubic Hermite interpolation. Limit each tangent by the adjoining spans.
+  for(let j=0;j<keys.length-1;j++){
+    const A=keys[j],B=keys[j+1],L=keys[j-1]||A,R=keys[j+2]||B,d=dist(A,B);
+    const steps=max(2,Math.ceil(2.5*d)),p=d/max(.01,d+dist(L,A)),q=d/max(.01,d+dist(B,R));
+    for(let i=j?1:0;i<=steps;i++){
+      const u=i/steps,v=1-u;
+      const coord=k=>A[k]+u*u*(3-2*u)*(B[k]-A[k])+u*v*(v*p*(B[k]-L[k])-u*q*(R[k]-A[k]));
+      let x=clamp(coord('x'),-PX+2,W+PX-2),y=clamp(coord('y'),-PY+2,H+PY-2);
+      let t=terrain(x,y),h=altitude(x,y);
+      if(points.length){
+        const prev=points.at(-1),s=dist({x,y},prev)*unit;
+        // Charge the midpoint terrain of each short step.
+        const surfaceType=terrain((x+prev.x)/2,(y+prev.y)/2);
+        lengths[surfaceType]+=s;len+=s;
+        price+=s*[13,19,62,47,31,27,39,36][surfaceType]+(last!==surfaceType&&[2,3].includes(surfaceType)?25:0);
+        last=surfaceType
+      }
+      points.push({x,y,t,h,len,segment:j})
+    }
+  }
+  return {a,b,nodes,points,lengths,len,price:Math.ceil(price-1e-8)}
 }
+function oriented(a,b){
+  let l=existing(a,b);
+  return survey(a,b,l?(a===l.a?l.nodes:l.nodes.slice().reverse()):[])
+}
+const editable=()=>route&&!existing(route.a,route.b);
+function nearest(x,y){
+  let best=Infinity,segment=0,idx=-1;
+  for(let [i,p] of route.nodes.entries())if(Math.hypot(x-p.x,y-p.y)*scale<13)return {idx:i,hit:true};
+  for(let p of route.points){
+    let d=(x-p.x)**2+(y-p.y)**2;
+    if(d<best){best=d;segment=p.segment}
+  }
+  return {idx,segment,hit:best*scale*scale<225}
+}
+function revise(nodes,record=true){
+  if(record)undo.push(route.nodes);
+  route=survey(...sel,nodes);panel()
+}
+function removeNode(i){revise(route.nodes.filter((_,k)=>k!==i))}
+
 function atRoute(l,d){
   let a=0,b=l.points.length-1;
   while(b>a){let k=(a+b)>>1;if(l.points[k].len<d)a=k+1;else b=k}
@@ -97,7 +132,11 @@ function position(){
   offsetX=mw/2-cx*scale;offsetY=mh/2-cy*scale;
   $$('.town').forEach((el,i)=>{
     let t=towns[i],lift=(t.pop>7?17:14)*scale;
+    const nearLine=editable()&&route.points.some((p,j)=>j%3===0&&abs(p.x-t.x)*scale<80&&
+      (p.y-t.y)*scale<lift*.5&&(t.y-p.y)*scale<lift+48);
+    el.classList.toggle('obstructing',!!nearLine&&!sel.includes(i));
     el.style.cssText='left:'+round(t.x*scale+offsetX)+'px;top:'+round(t.y*scale+offsetY+10*scale)+'px;--lift:'+round(lift+10*scale)+'px';
+    el.style.pointerEvents=editable()?'none':'auto';
     el.classList.toggle('selected',sel.includes(i));
     el.classList.toggle('compact',scale<1.25);
     el.title=t.name+' · '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米'
@@ -107,6 +146,7 @@ function position(){
   $('#plus').disabled=zoom>=3;$('#minus').disabled=zoom<=1;
 }
 function resize(){
+  if(!world)return;
   mw=map.width=map.clientWidth;mh=map.height=map.clientHeight;position()
 }
 function resetCamera(){zoom=1;cx=420;cy=224;resize()}
@@ -117,33 +157,54 @@ function magnify(f,x=mw/2,y=mh/2){
 }
 $('#plus').onclick=()=>magnify(1.35);$('#minus').onclick=()=>magnify(1/1.35);$('#center').onclick=resetCamera;
 map.onwheel=e=>{e.preventDefault();magnify(e.deltaY>0?1/1.15:1.15,e.offsetX,e.offsetY)};
-map.onpointerdown=e=>{drag={x:e.offsetX,y:e.offsetY,cx,cy};map.setPointerCapture(e.pointerId)};
 const probe=document.createElement('div');
 probe.id='probe';probe.hidden=true;map.parentElement.append(probe);
+const loc=e=>({x:clamp((e.offsetX-offsetX)/scale,-PX+3,W+PX-3),y:clamp((e.offsetY-offsetY)/scale,-PY+3,H+PY-3)});
+map.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  const {x,y}=loc(e),n=editable()&&nearest(x,y);
+  drag={x:e.offsetX,y:e.offsetY,cx,cy};
+  if(n?.hit){drag.node=n.idx<0?n.segment:n.idx;drag.add=n.idx<0;drag.before=route.nodes}
+  map.setPointerCapture(e.pointerId)
+};
+map.oncontextmenu=e=>{
+  if(!editable())return;
+  e.preventDefault();let {x,y}=loc(e),n=nearest(x,y);if(n.idx>=0)removeNode(n.idx)
+};
 map.onpointerleave=()=>probe.hidden=true;
 map.onpointermove=e=>{
-  if(drag){cx=drag.cx+(drag.x-e.offsetX)/scale;cy=drag.cy+(drag.y-e.offsetY)/scale;position()}
-  probe.hidden=!!drag||e.pointerType!=='mouse'||mode!==0||mw<940;
-  if(!probe.hidden){
-    let x=(e.offsetX-offsetX)/scale,y=(e.offsetY-offsetY)/scale,t=terrain(x,y);
-    probe.textContent=['平原','林地','山地','水域','丘陵'][t]+' · 海拔 '+altitude(x,y)+' 米'
-  }
-};
-map.onpointercancel=()=>drag=null;
-map.onpointerup=e=>{
-  if(drag&&Math.hypot(drag.x-e.offsetX,drag.y-e.offsetY)<5){
-    let x=(e.offsetX-offsetX)/scale,y=(e.offsetY-offsetY)/scale;
-    if(via){
-      let [a,b]=sel,A=towns[a],B=towns[b],p=((x-A.x)*(B.x-A.x)+(y-A.y)*(B.y-A.y))/((B.x-A.x)**2+(B.y-A.y)**2);
-      if(p<.26||p>.74||Math.hypot(x-(A.x+B.x)/2,y-(A.y+B.y)/2)>Math.hypot(A.x-B.x,A.y-B.y)*.58)toast('请在两城之间靠近中点的位置选择途经点');
-      else {route=survey(a,b,{x,y});via=false;panel()}
-    }else{
-      let t=towns.find(t=>Math.hypot(t.x-x,t.y-y)<21);
-      if(t)choose(t.id);else if(sel.length)setMode(mode)
+  if(!e.isPrimary)return;
+  const {x,y}=loc(e);
+  if(drag){
+    drag.moved ||= Math.hypot(drag.x-e.offsetX,drag.y-e.offsetY)>3;
+    if(drag.moved&&drag.before){
+      let nodes=drag.before.slice();nodes.splice(drag.node,drag.add?0:1,{x,y});revise(nodes,false)
+    }else if(drag.moved){
+      cx=drag.cx+(drag.x-e.offsetX)/scale;cy=drag.cy+(drag.y-e.offsetY)/scale;position()
     }
   }
-  drag=null
+  map.style.cursor=drag?'grabbing':editable()&&nearest(x,y).hit?'move':'grab';
+  probe.hidden=!!drag||e.pointerType!=='mouse'||mode!==0||mw<940;
+  if(!probe.hidden)probe.textContent=['平原','林地','山地','水域','丘陵','沙漠','冻土','湿地'][terrain(x,y)]+' · 海拔 '+altitude(x,y)+' 米'
 };
+map.onpointercancel=()=>{if(drag?.before)revise(drag.before,false);drag=null};
+map.onpointerup=e=>{
+  if(!drag||!e.isPrimary)return;
+  const d=drag;drag=null;
+  if(d.moved){
+    if(d.before){undo.push(d.before);panel()}
+    return
+  }
+  let {x,y}=loc(e);
+  if(editable()){
+    if(d.before&&!d.add){removeNode(d.node);return}
+    let nodes=route.nodes.slice();nodes.splice(nearest(x,y).segment,0,{x,y});revise(nodes)
+  }else{
+    let t=towns.find(t=>Math.hypot(t.x-x,t.y-y)<21);
+    if(t)choose(t.id);else if(sel.length)setMode(mode)
+  }
+};
+
 function drawTrack(l,preview){
   let {points:pts}=l;
   let path=(color,width,dash=[])=>{
@@ -153,7 +214,9 @@ function drawTrack(l,preview){
   };
   if(preview){
     path('#402d28',5);path('#ffcb37',3,[6,3]);ctx.setLineDash([]);
-    if(l.mid){oval(l.mid.x,l.mid.y,5,5,ink);oval(l.mid.x,l.mid.y,3,3,gold)}
+    for(let p of l.nodes){
+      ctx.beginPath();ctx.arc(p.x,p.y,7/scale,0,Math.PI*2);ctx.fillStyle=white;ctx.fill();ctx.lineWidth=2/scale;ctx.strokeStyle=ink;ctx.stroke()
+    }
   }else{
     // Draw wider decks over each river crossing before laying sleepers.
     for(let p of pts)if(p.t===3)oval(p.x,p.y,7,7,'#653c36');
@@ -176,7 +239,7 @@ function renderTracks(){
 }
 function mapFrame(time){
   requestAnimationFrame(mapFrame);
-  if(driving||time-markTime<(tracks.length?33:80)&&!drag)return;
+  if(!world||driving||time-markTime<(tracks.length?33:80)&&!drag)return;
   markTime=time;
   use(map);ctx.setTransform(scale,0,0,scale,offsetX,offsetY);
   ctx.imageSmoothingEnabled=true;ctx.drawImage(world,-PX,-PY,MW,MH);
@@ -195,7 +258,7 @@ function mapFrame(time){
       frame(p.x-4,p.y-4,9,7,j?'#ffd161':'#e04429');box(p.x-3,p.y-3,7,2,white)
     }
   }
-  if(via){let p=atRoute(route,route.len/2);oval(p.x,p.y,5,5,white);oval(p.x,p.y,3,3,'#d0802f')}
+
 }
 window.addEventListener('resize',resize);
 const row=(a,b,c='')=>'<div class="row '+c+'"><span>'+a+'</span><b>'+b+'</b></div>';
@@ -208,10 +271,10 @@ function guide(title,body){
   portrait($('#avatar'))
 }
 function setMode(i){
-  probe.hidden=true;mode=i;sel=[];route=null;via=false;panel()
+  probe.hidden=true;mode=i;sel=[];route=null;undo=[];fold=false;drag=null;panel()
 }
 function choose(i){
-  if(via){toast('请在两座城镇之间的空地上选点');return}
+  undo=[];fold=false;
   if(mode===3){
     if(!tracks.some(l=>l.a===i||l.b===i)){toast('该城镇还未通车');return}
     return trips(i)
@@ -220,8 +283,7 @@ function choose(i){
   else if(sel.length!==1){sel=[i];route=null}
   else if(sel[0]===i){sel=[]}
   else{
-    sel.push(i);let built=existing(...sel);
-    route=survey(...sel,built?.mid)
+    sel.push(i);route=oriented(...sel)
   }
   panel()
 }
@@ -242,7 +304,7 @@ function panel(){
     return guide(...hints[mode])
   }
   let [a,b]=sel,t=towns[a];
-  if(via)return guide('调整线路','点击两城中间的空地设置途经点，按 Esc 取消。');
+
   if(!route){
     info.innerHTML=closeButton+'<h3>'+t.name+'</h3><p>人口 '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米 · '+(has(a)?'已建车站':'尚无车站')+'</p>'+
     (mode===1?(has(a)?actions(btn('从此处勘探','from',true)):row('车站造价',money(stationCost(a)))+actions(btn('建造车站','station',true,stationCost(a)>state.cash))+(stationCost(a)>state.cash?'<p>资金不足</p>':'')):'<p class="note">已选起点，请点击另一座城镇作为终点。</p>');
@@ -252,42 +314,82 @@ function panel(){
     info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>已通车 · 全程 '+km(route.len)+'</p>'+actions(btn('模拟驾驶','go',true));return
   }
   let l=route,n=cost(l)-l.price,total=cost(l),peak=l.points.reduce((z,p)=>max(z,p.h),0);
-  let types=l.lengths.map((d,i)=>d>.001?terrainNames[i]+' '+d.toFixed(1):'').filter(Boolean).join('　');
-  info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>全程 '+km(l.len)+' · 最高海拔 '+peak+' 米</p><canvas id="profile"></canvas><p>'+types+' km</p>'+
+  let types=l.lengths.map((d,i)=>d>.001?'<span>'+terrainNames[i]+' '+d.toFixed(1)+'</span>':'').join('');
+  if(fold){
+    info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>'+km(l.len)+' · '+money(total)+'</p>'+actions(btn('展开报价','fold',true));return
+  }
+  info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>全程 '+km(l.len)+' · 最高海拔 '+peak+' 米</p><canvas id="profile"></canvas><div class="parts">'+types+'<span>单位 km</span></div>'+
     row('铺轨及桥隧',money(l.price))+row('新建车站 × '+[a,b].filter(i=>!has(i)).length,money(n))+
-    row('工程总价',money(total),'total')+(l.mid?'<p class="note">直线方案总价 '+money(cost(survey(a,b)))+'</p>':'')+
+    row('工程总价',money(total),'total')+
+    '<p class="note">拖动黄线或点击空地添加途经点，点击圆点删除。已设 '+l.nodes.length+' 个。</p>'+
     (total>state.cash?'<p>资金不足，还差 '+money(total-state.cash)+'</p>':'')+
-    actions(btn(l.mid?'恢复直线':'调整走向',l.mid?'straight':'via'),btn(n?'建站并铺轨':'确认铺轨','build',true,total>state.cash));
+    actions(btn('撤销','undo',false,!undo.length&&!drag?.before),btn('恢复直线','straight',false,!l.nodes.length),btn('收起','fold'))+
+    actions(btn(n?'建站并铺轨':'确认铺轨','build',true,total>state.cash));
   let old=ctx,c=$('#profile');c.width=300;c.height=48;use(c);
   for(let x=0;x<300;x++){
     let p=atRoute(l,x/300*l.len),h=4+round(42*p.h/max(peak,100));
-    box(x,48-h,1,h,['#accf57','#448947','#847668','#489dcc','#c99741'][p.t]);box(x,48-h,1,2,'#526047')
+    box(x,48-h,1,h,['#accf57','#448947','#847668','#489dcc','#c99741','#e0a050','#99c1da','#318781'][p.t]);box(x,48-h,1,2,'#526047')
   }
   ctx=old
 }
 function initialize(){
-  createWorld(state.seed,state.kind);
-  tracks=state.lines.map(l=>survey(l.a,l.b,l.mid));
+  createWorld(state.seed,state.kind,state.count,state.difficulty);
+  tracks=state.lines.map(l=>survey(l.a,l.b,l.nodes));
   $('#towns').replaceChildren();
   renderTracks();resetCamera();stats();setMode(0);save()
 }
 $$('nav button').forEach((b,i)=>b.onclick=()=>{
-  if(i===2&&sel.length&&!via){mode=2;panel()}
+  if(i===2&&sel.length){mode=2;panel()}
   else {setMode(i);if(i===3&&tracks.length)trips()}
 });
-initialize();requestAnimationFrame(mapFrame);
+requestAnimationFrame(mapFrame);
 function dialog(title,html,canClose=true){
   $('#dialogBody').innerHTML=(canClose?closeButton:'')+'<h2>'+title+'</h2>'+html;
   if(!modal.open)modal.showModal()
 }
+let draft=[],editing=-1,draftName='';
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const itinerary=ids=>ids.map(i=>towns[i].name).join(' → ');
+function legsOf(ids){return ids.slice(1).map((n,i)=>oriented(ids[i],n))}
+const lengthOf=legs=>legs.reduce((s,l)=>s+l.len,0);
 function trips(i){
+  const list=state.services.map(({ids,name},k)=>
+    '<section class="service"><b>'+esc(name)+' · '+ids.length+' 站</b><p>'+itinerary(ids)+'</p>'+
+      actions(btn('编辑','change-'+k),btn('反向','service-'+k+'-1'),btn('出发','service-'+k,true))+'</section>').join('');
   let options=tracks.map((l,k)=>{
     if(i!=null&&l.a!==i&&l.b!==i)return '';
     let rev=l.b===i;
-    return '<div class="row"><span>'+label(rev?{a:l.b,b:l.a}:l)+'<br>'+km(l.len)+' · 预计收入 '+money(fare(l))+'</span>'+btn('出发','run-'+k+'-'+Number(rev),true)+'</div>'
+    return '<div class="row"><span>'+label(rev?{a:l.b,b:l.a}:l)+'<br>'+km(l.len)+' · '+money(fare(l))+'</span>'+btn('出发','run-'+k+'-'+Number(rev),true)+'</div>'
   });
-  dialog('选择驾驶线路',options.join('')+'<p class="note">按住 ↑ 牵引，按住 ↓ 制动。到站前会有停车提示，也可以选择自动驾驶。</p>')
+  dialog('班次与驾驶',actions(btn('＋ 设计多站班次','design',true,!tracks.length))+
+    (tracks.length?list+'<h3>单段驾驶</h3>'+options.join(''):'<p>请先建成铁路。至少有两段铁路共用车站时，就能开行跨越三座城镇的班次。</p>'));
 }
+function design(k=-1){
+  editing=k;draft=state.services[k]?.ids.slice()||[];draftName=state.services[k]?.name||'客运 '+String(state.serial).padStart(3,'0');
+  editor()
+}
+function editor(){
+  const last=draft.at(-1),legs=legsOf(draft);
+  const available=state.stations.filter(i=>last==null?tracks.some(l=>l.a===i||l.b===i):existing(i,last));
+  const chips=available.map(i=>btn(towns[i].name,'append-'+i)).join('');
+  dialog('设计班次','<input id="serviceName" aria-label="班次名称" maxlength="20" value="'+esc(draftName)+'">'+
+    '<section class="service">'+(draft.length?itinerary(draft):'请选择始发站')+
+    '<p>'+draft.length+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p></section>'+
+    '<p>'+(draft.length?'可直达的下一站，可折返':'选择始发站后，按顺序添加停靠站')+'</p><div class="chips">'+chips+'</div>'+
+    actions(btn('撤销末站','popstop',false,!draft.length),btn('反转站序','reverse',false,draft.length<2),btn('清空','clearStops'))+
+    actions(btn('返回','trips'),btn('保存','store',false,draft.length<2),btn('保存并发车','dispatch',true,draft.length<2))+
+    (editing>=0?'<p><button class="danger" data-action="deleteService">删除本班次</button></p>':''));
+  $('#serviceName').oninput=e=>draftName=e.target.value
+}
+function storeService(start){
+  if(draft.length<2||!draft.slice(1).every((n,i)=>existing(draft[i],n)))return;
+  const name=draftName.trim()||'客运 '+state.serial;
+  const entry={name,ids:draft.slice()};
+  if(editing>=0)state.services[editing]=entry;else {state.services.push(entry);state.serial++}
+  save();if(start){modal.close();beginDrive(legsOf(entry.ids),name)}else trips()
+}
+$('#schedule').onclick=()=>trips();
+
 const fare=l=>Math.round(65+l.len*3.3+Math.sqrt(towns[l.a].pop*towns[l.b].pop)*7);
 function construct(){
   let l=route;
@@ -295,7 +397,7 @@ function construct(){
   let amount=cost(l);
   state.cash-=amount;
   for(let i of sel)if(!has(i))state.stations.push(i);
-  state.lines.push({a:l.a,b:l.b,mid:l.mid});tracks.push(l);
+  state.lines.push({a:l.a,b:l.b,nodes:l.nodes});tracks.push(l);
   renderTracks();
   let won=connected()===towns.length&&!state.won;if(won)state.won=true;
   save();stats();chime();panel();
@@ -310,13 +412,38 @@ function buildStation(){
 }
 function overview(){
   dialog(regionName,'<p>建设目标 · 将全部 '+towns.length+' 座城镇连成一个铁路网。</p>'+
-    row('地形类型',maps[state.kind])+row('地图种子',state.seed)+row('最大连通城镇数',connected()+' / '+towns.length)+row('通车线路',tracks.length+' 条')+row('完成客运',state.trips+' 趟')+row('累计票款',money(state.income))+
+    row('地形类型',maps[state.kind]+' · '+difficulties[state.difficulty])+row('地图种子',state.seed)+row('最大连通城镇数',connected()+' / '+towns.length)+row('通车线路',tracks.length+' 条')+row('完成客运',state.trips+' 趟')+row('累计票款',money(state.income))+
     actions(btn('创建新关卡','new'),btn('返回地图','close',true)))
 }
+let creating=false,starting=!state;
+const difficulties=['舒缓','标准','险峻'];
 function newGame(){
-  dialog('创建新关卡','<p>每次都会重新生成地形和 18～22 座城镇。初始资金 4,200 万。确认开局后将替换本局进度。</p>'+
-    maps.map((n,i)=>'<div class="row"><span>'+n+' · '+['平衡','多山','多河'][i]+'</span>'+btn('选择','seed-'+i)+'</div>').join(''))
+  modal.classList.add('setup');
+  dialog('创建新关卡','<div id="landmark"><span>山河铁道</span><small>LINES BUILDER　/　03</small></div>'+
+    '<label class="field">地貌<select id="kind">'+maps.map((n,i)=>'<option value="'+i+'" '+(i===state?.kind?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+    '<label class="field">城镇数量 <output id="amount"></output><input type="range" id="count" min="8" max="30" value="'+(state?.count||20)+'"></label>'+
+    '<label class="field">地形难度<select id="difficulty">'+difficulties.map((n,i)=>'<option value="'+i+'" '+(i===(state?.difficulty??1)?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+    '<p class="note" id="levelHint"></p><p>初始资金 4,200 万。每次开局都会随机生成新地图。'+(starting?'':'确认后将替换本局存档。')+'</p>'+
+    actions(...(starting?[]:[btn('取消','close')]),btn(starting?'生成地图':'替换存档并开始','generate',true)),!starting);
+  let update=()=>{
+    $('#amount').textContent=$('#count').value+' 座';
+    $('#levelHint').textContent=['地势较低，河面较窄，适合熟悉建造。','山地与河谷交错，需要比较不同走向。','山岭更高、河面更宽，长隧道与大桥较多。'][+$('#difficulty').value]
+  };
+  $('#count').oninput=$('#difficulty').onchange=update;update()
 }
+function generate(){
+  if(creating)return;
+  creating=true;
+  const next=fresh(+$('#kind').value,undefined,+$('#count').value,+$('#difficulty').value);
+  next.sound=state?.sound??true;next.rate=state?.rate||20;
+  if(state?.seed===next.seed)next.seed=(next.seed+1)>>>0;
+  $('#dialogBody').innerHTML='<h2>正在生成地图…</h2><p>计算海拔、河道和城镇位置</p>';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    state=next;initialize();modal.close();starting=creating=false;
+    modal.classList.remove('setup');document.body.classList.remove('welcome')
+  }))
+}
+
 function settings(){
   dialog('游戏设置',row('本地存档',persistent?'自动保存':'浏览器限制，仅本次有效')+
     '<div class="row">游戏音效'+btn(state.sound?'已开启':'已关闭','audio')+'</div>'+
@@ -330,18 +457,21 @@ function toggleSound(){
 $('#sound').onclick=toggleSound;$('#settings').onclick=settings;$('#region').onclick=overview;
 $('#help').onclick=()=>dialog('站长手册',
   '<p><b>目标</b>　用有限经费连通全部 '+towns.length+' 座城镇。点击左上角地图名可查看进度。拖动地图平移，滚轮缩放。</p>'+
-  '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。通过「调整走向」指定途经点，可以避开昂贵的山地和河流。</p>'+
-  '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，林地 19 万，丘陵 31 万，隧道 62 万，桥梁 47 万。每段桥隧另收 25 万。</p>'+
+  '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。拖动黄线添加任意多个途经点，拖动圆点修改走向，点击圆点删除。收起报价并拖动空白地图可调整视野，可以避开昂贵的山地和河流。</p>'+
+  '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万。每段桥隧另收 25 万。</p>'+
+  '<p><b>班次</b>　点击右上角「班次」添加沿途停站，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   actions(btn('知道了','close',true)));
 function dismiss(){
+  if(starting||creating)return;
+  modal.classList.remove('setup');
   modal.close();
   if(driving)resumeDrive()
 }
 modal.oncancel=e=>{e.preventDefault();dismiss()};
 modal.onclick=e=>{if(e.target===modal&&!driving)dismiss()};
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!modal.open){if(driving){e.preventDefault();pauseDrive()}else if(via){via=false;panel()}else setMode(mode)}
+  if(e.key==='Escape'&&!modal.open){if(driving){e.preventDefault();pauseDrive()}else setMode(mode)}
 });
 document.addEventListener('click',e=>{
   let action=e.target.closest('[data-action]')?.dataset.action;
@@ -351,24 +481,35 @@ document.addEventListener('click',e=>{
   switch(op){
     case 'station':buildStation();break;
     case 'from':mode=0;panel();break;
-    case 'via':via=true;panel();break;
-    case 'straight':route=survey(...sel);panel();break;
+    case 'fold':fold=!fold;panel();break;
+    case 'undo':if(undo.length)revise(undo.pop(),false);break;
+    case 'straight':revise([]);break;
     case 'build':construct();break;
     case 'continue':modal.close();setMode(0);break;
     case 'go':modal.close();beginDrive(route);break;
     case 'trips':trips();break;
     case 'run':{
-      modal.close();let l=tracks[k];beginDrive(+r?survey(l.b,l.a,l.mid):l);break
+      modal.close();let l=tracks[k];beginDrive(+r?oriented(l.b,l.a):l);break
     }
     case 'audio':toggleSound();settings();break;
     case 'new':newGame();break;
-    case 'seed':dialog('开始新关卡','<p>确定替换当前进度，随机生成新的「'+maps[k]+'」地图？</p>'+actions(btn('取消','close'),btn('确认开始','reset-'+k,true)));break;
-    case 'reset':{
-      modal.close();let sound=state.sound,lastSeed=state.seed;
-      do{state=fresh(+k)}while(state.seed===lastSeed);
-      state.sound=sound;initialize();break
+    case 'generate':generate();break;
+    case 'design':design();break;
+    case 'change':design(+k);break;
+    case 'append':draft.push(+k);editor();break;
+    case 'popstop':draft.pop();editor();break;
+    case 'clearStops':draft=[];editor();break;
+    case 'reverse':draft.reverse();editor();break;
+    case 'store':storeService(false);break;
+    case 'dispatch':storeService(true);break;
+    case 'deleteService':dialog('删除班次','<p>保留车站和铁路，仅删除此班次。</p>'+actions(btn('取消','trips'),btn('删除','confirmDelete',true)));break;
+    case 'confirmDelete':state.services.splice(editing,1);save();trips();break;
+    case 'service':{
+      const {ids,name}=state.services[k];modal.close();beginDrive(legsOf(+r?ids.slice().reverse():ids),name);break
     }
     case 'leave':modal.close();endDrive();break;
-    case 'again':modal.close();beginDrive(lastTrip);break;
+    case 'again':modal.close();beginDrive(lastTrip.legs,lastTrip.name);break;
   }
 });
+
+if(state)initialize();else {document.body.classList.add('welcome');newGame()}

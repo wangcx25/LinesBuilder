@@ -14,7 +14,7 @@
     <div><canvas data-art="rail"></canvas><div>铁路里程<strong id="distance"></strong></div></div>
     <div><canvas data-art="station"></canvas><div>已建车站<strong id="stations"></strong></div></div>
   </div>
-  <div class="sys"><button id="sound" title="音效"></button><button id="help" title="玩法说明"></button><button id="settings" title="游戏设置"></button></div>
+  <div class="sys"><button id="schedule" title="设计班次">班次</button><button id="sound" title="音效"></button><button id="help" title="玩法说明"></button><button id="settings" title="游戏设置"></button></div>
 </header>
 <main>
   <canvas id="map"></canvas><div id="towns"></div>
@@ -26,12 +26,12 @@
 </main>
 <div id="drive" hidden>
   <canvas id="view"></canvas>
-  <div id="trip" class="paper"></div>
+  <div id="cabframe"></div><div id="trip" class="paper"></div>
   <button id="exit" class="paper">暂停</button>
   <section id="dash">
-    <div class="speed"><strong id="speed"></strong> km/h</div>
+    <canvas id="dial" width="300" height="236"></canvas><div class="speed"><strong id="speed"></strong> km/h</div>
     <div id="signals"></div>
-    <div id="levers"><button data-key="down">制动 <small>↓</small></button><button data-key="up">牵引 <small>↑</small></button><button id="auto">自动驾驶</button><button id="horn" title="鸣笛">鸣笛</button></div>
+    <div id="levers"><button data-key="down">制动 <small>↓</small></button><button data-key="up">牵引 <small>↑</small></button><button id="auto">自动驾驶</button><button id="pace" title="切换行车时间倍率">20×</button><button id="horn" title="鸣笛">鸣笛</button></div>
   </section>
 </div>
 <dialog class="paper"><div id="dialogBody"></div></dialog>
@@ -39,6 +39,7 @@
 <script src="art.js"></script>
 <script src="terrain.js"></script>
 <script src="game.js"></script>
+<script src="scene.js"></script>
 <script src="drive.js"></script>
 </body>
 </html>
