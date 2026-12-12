@@ -165,3 +165,30 @@ dialog .actions .action{flex:1}
   .town>span{font-size:11px;padding:3px 4px}
   #dash{padding:9px}
 }
+
+/* Smaller settlement labels keep valley floors visible at regional scale. */
+.town>span{border:1px solid #f5ebcd9e;border-radius:5px;background:#192c34e8;box-shadow:0 2px 4px #15262d70;color:#fffdf1;gap:6px;padding:4px 7px;font-size:clamp(12px,1vw,16px);line-height:1.25;transition:background .12s}
+.town>span:before{border-top-color:#fcfbda96}
+.town>span:after{border-top-color:#192c34;margin-top:-1px}
+.town small{color:#ffe3a2;font-size:.84em;font-weight:500}
+.town small canvas{width:12px;filter:brightness(2.3)}
+.town:hover>span,.town.selected>span{color:#28343b;background:#ffd56d}
+.town:hover small,.town.selected small{color:#503217}
+.town:hover small canvas,.town.selected small canvas{filter:none}
+.town i{position:absolute;top:-7px;left:-13px;width:20px;padding:1px;background:#176d59;border:1px solid #fff9dc}
+.town.compact>span{font-size:12px;padding:3px 5px;gap:3px}
+.town.compact small canvas{display:none}
+#info:not(.guide){max-height:calc(100% - 95px);overflow:auto}
+@media(max-width:940px){
+ .town.compact>span{font-size:11px}
+ .town.compact small{display:none}
+ .town.compact.selected small,.town.compact:hover small{display:flex}
+}
+@media(max-width:560px){
+ #info:not(.guide){max-height:calc(100% - 180px)}
+ .town>span{flex-direction:row;font-size:11px}
+}
+
+#probe{position:absolute;right:var(--pad);bottom:calc(var(--pad) + 40px);border:1px solid #ffecc384;border-radius:5px;background:#192c34dc;color:#fff8db;font-size:13px;padding:5px 10px;pointer-events:none}
+#view{image-rendering:auto}
+@media(max-width:940px){#probe{display:none}}
