@@ -275,3 +275,48 @@ body.welcome main{height:100dvh}
 @media(max-width:820px){.brand div{display:none}.stats>div{padding:0 7px}}
 @media(max-width:680px){#dash{gap:4px}.speed strong{font-size:22px}}
 @media(max-width:407px){#sound{display:none}.stats strong{font-size:13px}.sys{gap:2px}}
+
+dialog.timetable::backdrop{background:#17253717;backdrop-filter:none}
+#info.guide h3:before{display:inline-block;margin-right:5px}
+/* Moveable panels and interactive map during service planning. */
+dialog h2,#info h3,#avatar,#trip,#dwell strong{touch-action:none;cursor:grab}
+dialog h2:active,#info h3:active,#trip:active,#dwell strong:active{cursor:grabbing}
+dialog h2,#info h3{padding-right:21px}
+dialog h2:before,#info h3:before,#dwell strong:before,#trip:before{
+  content:"";display:inline-block;width:10px;height:15px;vertical-align:middle;
+  background:radial-gradient(circle,currentColor 1.2px,transparent 1.5px) 0 0/5px 5px;
+  margin-right:8px;opacity:.42;flex:none
+}
+#info h3:before{margin-right:0}
+dialog h2{position:sticky;top:-25px;z-index:1;background:#fffdf4;border-radius:6px}
+dialog .close{z-index:2}
+#trip:before{margin-right:-6px}
+#dwell strong{display:block}
+dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.moved{
+  position:fixed;inset:auto;margin:0;transform:none
+}
+#info.moved{z-index:3}
+.planning dialog[open]{position:fixed;z-index:5;width:min(356px,94vw);padding:18px;
+  border-radius:12px;box-shadow:0 8px 32px #0b202b59}
+.planning dialog[open]:not(.moved){inset:auto auto var(--pad) var(--pad);margin:0}
+.planning dialog h2{top:-18px;margin-bottom:12px;font-size:18px}
+.planning nav,.planning #info,.planning #probe{display:none}
+.planning .sys,.planning #region{visibility:hidden}
+.planning .town.obstructing{visibility:visible}
+.planning .town:not(.available,.included)>span{opacity:.59}
+.planning .town.available>span{background:#106453;color:white;border:2px solid #e6ffdd}
+.planning .town.included>span{border:2px solid #ffcf50}
+.planning .town.currentStop>span{background:#ffce56;color:#163637}
+.planning .town small{display:none}
+.planning .town{z-index:0}
+.planning #toast{top:14px}
+.planning .action{padding:6px 9px}
+@media(max-width:760px){
+  #trip:before{display:none}
+  .planning dialog[open]{max-height:48dvh;padding:12px}
+  .planning dialog h2{top:-12px}
+}
+
+#trip small{font-size:13px;color:#ffda90;white-space:nowrap}
+@media(max-width:990px){#trip small{font-size:11px}}
+@media(max-width:760px){#trip{max-width:calc(100vw - 95px)}}

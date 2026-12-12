@@ -1,7 +1,7 @@
 'use strict';
 const W=840,H=460,PX=340,PY=190,MW=W+PX*2,MH=H+PY*2;
-const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原'];
-const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地'];
+const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原','辽阔草原','海岸群岛'];
+const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地','草原','跨海桥'];
 let towns,land,water,world,glints,noiseGrid,elevation,moisture,regionName;
 const cell=(x,y)=>round(x)+PX+(round(y)+PY)*MW;
 const terrain=(x,y)=>land[cell(x,y)]||0;
@@ -16,7 +16,7 @@ function noise(x,y,k){
 }
 // Rivers share junction coordinates. Subdivide each reach into a winding polyline.
 function drainage(kind,difficulty){
-  const wet=[1,.82,1.42,.55,.9][kind]*[.7,1,1.28][difficulty];
+  const wet=[1,.82,1.42,.55,.9,.66,.84][kind]*[.7,1,1.28][difficulty];
   function stamp(x,y,r,aspect=1){
     let limit=r+44;
     for(let v=max(-PY,Math.floor(y-limit));v<=min(H+PY-1,y+limit);v++){
@@ -57,12 +57,31 @@ function landscape(kind,difficulty){
   elevation=new Float32Array(n);moisture=new Float32Array(n);
   drainage(kind,difficulty);
   let angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
-  const bias=[.01,.13,-.045,-.035,.018][kind]+[-.14,0,.105][difficulty];
+  const bias=[.01,.13,-.045,-.035,.018,-.12,-.04][kind]+[-.14,0,.105][difficulty];
   const flip=rng()<.5;
-  const climatic=[.13,.15,.11,.67,.1][kind],frozen=[.125,.155,.09,.08,.7][kind];
+  const climatic=[.13,.15,.11,.67,.1,.045,0][kind],frozen=[.125,.155,.09,.08,.7,.04,0][kind];
+  // Keep the original five generators deterministic for existing saves.
+  const islands=kind===6?Array.from({length:4},(_,j)=>({
+    x:j===3?rand(575,640):rand(660,714), y:j===3?454:100+j*116+rand(-9,9),
+    rx:rand(62,85),ry:rand(43,51)
+  })):[];
   for(let y=-PY,i=0;y<H+PY;y++)for(let x=-PX;x<W+PX;x++,i++){
     let f=noise(x,y,4),g=noise(x-573,y,14);
     let d=water[i]+(f-.5)*1.65+(g-.5)*min(8,abs(water[i])*.35+1);
+    if(kind===6){
+      let u=flip?W-x:x;
+      const coast=465+(noise(91,y,118)-.5)*125+(noise(x,y,49)-.5)*45;
+      let shore=coast-u;
+      for(const a of islands){
+        const edge=(1-Math.hypot((u-a.x)/a.rx,(y-a.y)/a.ry))*a.ry;
+        shore=max(shore,edge)
+      }
+      shore+=(g-.5)*14+(f-.5)*5;
+      if(u>538&&u<556)shore=min(shore,-min(u-538,556-u));
+      if(shore<0){water[i]=shore;land[i]=9;continue}
+      // Inland rivers end at the mainland coast. Island cores stay dry.
+      d=u>540?shore:min(d,shore)
+    }
     water[i]=d;
     if(d<0){land[i]=3;continue}
     let u=x*cs-y*sn+58*noise(x,y,73)+15*g+4*f;
@@ -85,12 +104,13 @@ function landscape(kind,difficulty){
     const latitude=(flip?H-y:y)/H+(noise(x+173,y,92)-.5)*.33+(g-.5)*.067;
     const arid=(flip?x:W-x)/W+(noise(x,y+422,93)-.5)*.38+(g-.5)*.054;
     land[i]=z>875?2:latitude<frozen?6:arid<climatic&&d>7?5:
-      d<10&&moist>.555?7:z>325?4:moist>.535?1:0;
+      d<10&&moist>.555?7:z>325?4:kind>=5&&moist<(kind===5?.72:.48)?8:moist>.535?1:0;
     if(land[i]===5)elevation[i]+=8+7*Math.sin(x*.32+y*.09+g*3);
   }
+  return flip
 }
 const placeNames='云溪 鹿鸣 松林 澄江 白鹭 望川 江宁 长桥 竹海 松阳 东湖 龙泉 南安 西原 金陵 雁回 清远 玉山 石门 鹤岭 玉泉 枫林 青石 南江 九溪 北塘 柳湾 柏林 落霞 平湖 青浦 新丰 水口 临川 临海 锦城 北山 江湾 金谷 双桥 青岚 百合 香山 桐城 槐安 星川 龙津 南浦 宁川 云岭 安平 河阳 水岸 大同 青云 桃源'.split(' ');
-function settlements(count){
+function settlements(count,kind,flip){
   const names=placeNames.slice();
   regionName=names.splice(rand(0,names.length-1),1)[0]+pick(['郡','州','地区','府']);
   towns=[];
@@ -101,6 +121,8 @@ function settlements(count){
     if(x<180&&y<107||x>730&&y<144||water[i]<14)continue;
     candidates.push({x,y,z:elevation[i],d:water[i],spacing:2.4})
   }
+  // Reserve a dry site on an island and a mainland site even in small maps.
+  const island=c=>(flip?W-c.x:c.x)>555;
   for(let id=0;id<count;id++){
     let best,score=-Infinity,prev=towns.at(-1);
     for(let c of candidates){
@@ -108,6 +130,7 @@ function settlements(count){
       let value=min(1.34,c.spacing)-min(1,c.z/700)*.38-.002*abs(c.d-22)+rng()*.125;
       if(c.z>770)value-=min(.48,(c.z-770)*.0015);
       if(c.spacing<1)value-=2*(1-c.spacing);
+      if(kind===6&&id<2&&island(c)===(id===0))value+=10;
       if(value>score){best=c;score=value}
     }
     let {x,y}=best,pop=round(15+Math.pow(rng(),1.7)*164)/10;
@@ -123,7 +146,7 @@ function settlements(count){
 }
 function createWorld(seed,kind=0,count=20,difficulty=1){
   rng=random(seed);noiseGrid=Float32Array.from({length:66000},rng);
-  landscape(kind,difficulty);settlements(count);renderWorld()
+  const flip=landscape(kind,difficulty);settlements(count,kind,flip);renderWorld()
 }
 
 // Relief is lit from the northwest using the derivatives of the elevation field.
@@ -140,6 +163,11 @@ function renderWorld(){
     if(d<0){
       let shoal=Math.exp(d*.21),ripple=noise(x,y*5,6);
       r=22+shoal*74+ripple*9;g=94+shoal*89+ripple*21;b=139+shoal*41+ripple*19;
+      if(land[i]===9){
+        const reef=Math.exp(d*.065),tide=noise(x,y,49)*13;
+        r=12+reef*49+ripple*9;g=64+reef*122+tide+ripple*13;b=115+reef*82+tide+ripple*12;
+        if(d>-2.2&&ripple>.5){r+=58;g+=38;b+=17}
+      }
       if(d>-.6){r+=62;g+=41;b+=29}
       if(rng()<.004)glints.push([x-PX,y-PY,rng()*6])
     }else{
@@ -158,6 +186,10 @@ function renderWorld(){
         let ice=noise(x,y,15)*32+noise(x,y,4)*12;
         r=157+ice;g=187+ice;b=197+ice
       }else if(land[i]===7){r=77+grass;g=138+grass;b=119+grass}
+      else if(land[i]===8){
+        const grassland=grass+noise(x,y,47)*38+noise(x+noise(x,y,18)*12,y*4,6)*8;
+        r=131+grassland;g=149+grassland;b=57+grassland*.7
+      }
       let shade=max(0,.90-lum);
       r=r*lum;g=g*lum+shade*14;b=b*lum+shade*48
     }

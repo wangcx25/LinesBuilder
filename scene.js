@@ -123,14 +123,27 @@ function groundTexture(grass=false){
   }
   ctx.putImageData(img,0,0);return c
 }
-const OPTICAL=92,limitZ=470;
+// 920 visual metres per route kilometre, ten times v0.3. The clock is independent.
+const OPTICAL=920,limitZ=470;
 function prepareScene(){
   rng=random(state.seed^5245);
   if(scenery.seed!==state.seed){
     scenery.sky=panorama(2100,520);scenery.gravel=groundTexture();scenery.grass=groundTexture(true);
-    scenery.fir=foliage('fir');scenery.oak=foliage('oak');scenery.seed=state.seed
+    scenery.fir=foliage('fir');scenery.oak=foliage('oak');scenery.rock=cutting();
+    scenery.houses=Array.from({length:16},(_,i)=>facade(i));scenery.seed=state.seed
   }
   let l=trip.l;
+  trip.weather=forecast(l);
+  trip.crowdA=crowd(l.a,l);trip.crowdB=crowd(l.b,l);
+  // Also render towns passed without a scheduled stop.
+  trip.neighborhoods=l.points.map(p=>{
+    let nearest=null,level=0;
+    for(const t of towns){
+      const f=1-Math.hypot(p.x-t.x,p.y-t.y)/(5.8+t.pop*.48);
+      if(f>level){nearest=t;level=f}
+    }
+    return nearest?{id:nearest.id,level}:null
+  });
   // Track structures use the exact same sampled chainage as the survey.
   trip.spans=[];
   for(let p of l.points){
@@ -142,12 +155,19 @@ function prepareScene(){
   trip.spans=trip.spans.filter(s=>s.t===2);
   // Project horizontal alignment with a smoothed heading to avoid jumps at sample boundaries.
   let angles=[];
-  for(let m=0;m<Math.ceil(l.len*OPTICAL)+2;m++){
-    let a=atRoute(l,m/OPTICAL-.55),b=atRoute(l,m/OPTICAL+.55);
+  for(let m=0;m<Math.ceil(l.len*OPTICAL/10)+2;m++){
+    let a=atRoute(l,m*10/OPTICAL-.55),b=atRoute(l,m*10/OPTICAL+.55);
     let h=Math.atan2(b.y-a.y,b.x-a.x),last=angles.at(-1)??h;
     angles.push(last+Math.atan2(Math.sin(h-last),Math.cos(h-last)))
   }
   trip.bends=angles
+}
+// A section begins at its first sample and ends at the start of the next one.
+// Use the same boundaries for the ground, scenery, portal arches and instruments.
+function sceneIndex(l,d){
+  let a=0,b=l.points.length;
+  while(a<b){const i=(a+b)>>1;if(l.points[i].len<=d)a=i+1;else b=i}
+  return max(0,a-1)
 }
 function drawDrive(){
   const {l,d,bends}=trip,position=d*OPTICAL;
@@ -155,8 +175,11 @@ function drawDrive(){
   if(view.width!==w||view.height!==h){view.width=w;view.height=h}
   use(view);ctx.imageSmoothingEnabled=true;
   const horizon=h*.407,F=min(w*.83,h*.93),eye=2.48,half=w*.5,near=.95;
-  const angle=z=>bends[clamp(Math.floor(z),0,bends.length-1)];
-  let shift=position%1,curve=new Float32Array(limitZ+3),theta=angle(position);
+  const angle=z=>{
+    const k=clamp(z*.1,0,bends.length-1),i=Math.floor(k);
+    return bends[i]+((bends[i+1]??bends[i])-bends[i])*(k-i)
+  };
+  let curve=new Float32Array(limitZ+3),theta=angle(position);
   for(let j=1;j<curve.length;j++){
     curve[j]=curve[j-1]+clamp(angle(position+j)-theta,-.38,.38)*.62
   }
@@ -167,29 +190,47 @@ function drawDrive(){
   }
   let skyWidth=max(w*1.36,horizon*3.6);
   ctx.drawImage(scenery.sky,(w-skyWidth)*.5+Math.sin(theta)*w*.15,0,skyWidth,horizon+2);
-  let terrainAt=z=>atRoute(l,(position+z)/OPTICAL).t;
+  const indexAt=z=>sceneIndex(l,(position+z)/OPTICAL);
+  let terrainAt=z=>l.points[indexAt(z)].t;
   let remain=(l.len-d)*OPTICAL;
   const gravel=scenery.gravel,grass=scenery.grass;
-  let ground=['#8b9a51','#47663d','#6b784b','#528d99','#938a56','#d2a462','#c3d7db','#608f73'];
+  let ground=['#8b9a51','#47663d','#6b784b','#528d99','#938a56','#d2a462','#c3d7db','#608f73','#aabb55','#287d9c'];
   let current=terrainAt(0),tunnel=current===2;
+  if(current===9||current===8){
+    const flat=current===9?'#b0dbed':'#d4e9df';
+    ctx.drawImage(scenery.sky,0,0,2100,154,0,0,w,horizon+2);
+    box(0,horizon*.2,w,horizon*.81,gradient(horizon*.2,horizon,['#c8e9f000','#c7e5f172',flat]));
+    for(let i=0;i<5;i++){
+      const x=w*((i*.27+.052*Math.sin(theta))%1),a=w*(.03+.06*noise(i,77,1));
+      ctx.fillStyle=current===9?'#608e92':'#889862';ctx.beginPath();
+      ctx.ellipse(x,horizon,a,a*.097,0,Math.PI,Math.PI*2);ctx.fill()
+    }
+  }
   let y0=Math.floor(horizon);
   for(let y=y0;y<h;y++){
     const z=min(limitZ,F*eye/max(.001,y-horizon)),{s,x}=point(z),t=terrainAt(z),m=z+position;
     let a=round(s*1.78)+1,start=round(x)-a,screen=(Math.floor(m*12.5)%256);
     box(0,y,w,1,ground[t]);
     let visible=sat((y-y0)/35),span=round(640/(1+s*.009));
-    if(t!==2&&t!==3){
+    if(t!==2&&t!==3&&t!==9){
       ctx.globalAlpha=(t>=5?.23:.57)*visible;
       ctx.drawImage(grass,round((640-span)*.5),screen,span,1,0,y,w,1);
       ctx.globalAlpha=1
     }
-    if(t===3){
+    if(t===3||t===9){
       ctx.globalAlpha=.12+noise(m,11,.6)*.28;
       ctx.drawImage(gravel,0,screen,640,1,0,y,w,1);ctx.globalAlpha=1;
       box(x-2.85*s,y,5.7*s,1,'#777670')
     }
     if(t===2)box(x-4*s,y,8*s,1,'#3a3c3c');
-    if(m>l.len*OPTICAL-49&&t!==2&&t!==3)box(x+s*1.85,y,8*s,1,'#b4b1a9');
+    if(trip.neighborhoods[indexAt(z)]&&![2,3,9].includes(t)){
+      for(const side of [-1,1]){
+        const road=x+(side===1?7:-12)*s;
+        box(road,y,5*s,1,'#777c7b');
+        if(m%7<3)box(road+2.42*s,y,.12*s,1,'#ffe4a3');
+        box(x+(side===1?11.8:-13)*s,y,1.2*s,1,'#bfb6a6')
+      }
+    }
     if(y<=horizon+2)continue;
     ctx.drawImage(gravel,0,screen,640,1,start,y,a*2,1);
     // Rails, concrete sleepers and fasteners have fixed widths in scene coordinates.
@@ -259,19 +300,38 @@ function drawDrive(){
     }
     if(a-position>near){
       let {x,y,s}=front;
-      // A stone embankment goes around the opening, never over the rails.
+      // Mask only the bore. The forested bluff grows in perspective around it.
+      ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);arch(front);ctx.closePath();ctx.clip('evenodd');
+      ctx.globalAlpha=sat((limitZ-z0)/110);
+      const width=269*s;
+      ctx.drawImage(scenery.rock,x-width*.5,y-width*.4,width,width*.4);
+      ctx.restore();
       ctx.beginPath();
       ctx.moveTo(x-26*s,y);ctx.lineTo(x-13*s,y-7*s);ctx.lineTo(x-5*s,y-9.2*s);
       ctx.lineTo(x+5*s,y-9.2*s);ctx.lineTo(x+14*s,y-6.5*s);ctx.lineTo(x+26*s,y);ctx.closePath();
       arch(front);ctx.closePath();
-      ctx.fillStyle=gradient(y-9.2*s,y,['#5b704a','#66655b','#44473f']);ctx.fill('evenodd');
+      ctx.save();ctx.clip('evenodd');
+      ctx.fillStyle=gradient(y-9.2*s,y,['#79796b','#706e64','#474943']);ctx.fillRect(x-26*s,y-9.2*s,52*s,9.2*s);
+      for(let course=0;course<15;course++){
+        const v=y-course*.65*s;
+        for(let i=-12;i<=12;i++){
+          const u=x+(i*2.2+course%2*1.1)*s;
+          ctx.fillStyle='rgba(220,224,198,'+(.04+noise(i,course,1)*.11)+')';
+          ctx.fillRect(u,v-.62*s,2.16*s,.59*s)
+        }
+      }
+      ctx.restore();
       section(front,.9*s,'#999489',.49);section(front,.126*s,'#4c4d47',.05);
       section(front,.09*s,'#cdcbc1',.96);
       for(let i=0;i<=18;i++){
         let r=Math.PI*i/18,u=Math.cos(r)*s,v=Math.sin(r)*s;
         shape([x+u*4.03,y-3.4*s-v*4.03,x+u*4.8,y-3.4*s-v*4.8],'#5c584e',true,max(.5,s*.027))
       }
-      box(x-5*s,y-9*s,10*s,.25*s,'#b7b3a7')
+      box(x-5*s,y-9*s,10*s,.25*s,'#b7b3a7');
+      for(let side of [-1,1]){
+        box(x+(side*4.48-.16)*s,y-2.1*s,.32*s,2.1*s,'#333636');
+        for(let j=0;j<4;j++)box(x+(side*4.48-.16)*s,y-(j*.5+.44)*s,.32*s,.24*s,'#f8c24e')
+      }
     }
   }
   const spans=trip.spans.filter(s=>s.b>position+near&&s.a<position+limitZ).reverse();
@@ -298,9 +358,10 @@ function drawDrive(){
     while(portals<spans.length&&z<spans[portals].a-position){bore(spans[portals++]);mast[-1]=null}
     let t=terrainAt(z);if(t===2)continue;
     let p=point(z),{x,y,s}=p;
-    let station=z>remain-49&&z<remain+45;
-    ctx.globalAlpha=clamp(1-z/525,.14,1);
-    if(t===3){
+    const m=j*3,from=m<105,to=abs(z-remain)<105;
+    const station=from||to,hood=trip.neighborhoods[indexAt(z)];
+    ctx.globalAlpha=clamp(1-(z/500)**2,.1,1);
+    if(t===3||t===9){
       let q=point(z+3.05);
       for(let side of [-1,1]){
         let ax=x+s*2.46*side,bx=q.x+q.s*2.46*side;
@@ -309,19 +370,32 @@ function drawDrive(){
       }
     }else{
       for(let side of [-1,1]){
-        if(station&&side===1){
-          let q=point(z+3.1);
-          shape([x+1.8*s,y,x+1.8*s,y-.87*s,q.x+1.8*q.s,q.y-.87*q.s,q.x+1.8*q.s,q.y],'#595853');
-          shape([x+1.8*s,y-.87*s,x+11*s,y-.87*s,q.x+11*q.s,q.y-.87*q.s,q.x+1.8*q.s,q.y-.87*q.s],'#bfb9a9');
-          shape([x+2*s,y-.87*s,q.x+2*q.s,q.y-.87*q.s],'#eeba36',true,.093*s);
-          if(j%4===0){
-            box(x+s*4,y-s*4,s*.18,s*3.15,'#48545c');box(x+s*2,y-s*4,6*s,s*.3,'#343e46');
-            box(x+s*2.48,y-s*3.56,3.1*s,s*.77,'#1d4558');
-            ctx.font='bold '+max(2,s*.47)+'px sans-serif';ctx.fillStyle=white;ctx.fillText(towns[l.b].name,x+s*2.98,y-s*3.02)
+        if(hood){
+          const {id,level}=hood;
+          if(j%7===0&&noise(j*5,side*81,2)<.34+level*.77)
+            cityBlock(p,point(z+15),side,id,j,level);
+          if(!station&&j%9===0&&noise(j*8,side*46,2)>.52)
+            streetCar(p,point(z+(j%4===0?9:4)),side,j);
+          if(j%4===0&&!(station&&side===1)){
+            const u=x+side*6.7*s;
+            box(u,y-4.6*s,.082*s,4.6*s,'#556363');
+            box(u-.14*s,y-4.6*s,.34*s,.2*s,'#f5df9f');
           }
+          const q=point(z+3.04);
+          if(station&&side===1){
+            platform(p,q,j,from?l.a:l.b,from?trip.crowdA:trip.crowdB,from?-position:remain,point);
+            continue
+          }
+          for(const height of [.38,.82]){
+            shape([x+side*4.3*s,y-s*height,q.x+side*4.3*q.s,q.y-height*q.s],'#5a6565',true,max(.65,.06*s))
+          }
+          box(x+side*4.3*s,y-.96*s,.073*s,.96*s,'#455455');
+          if(j%6!==1)continue;
+          const size=s*3.4;
+          ctx.drawImage(scenery.oak,x+side*5.6*s-size*.4,y-size*.95,size*.8,size);
           continue
         }
-        const thick=t===1?4:t===5?0:t===6?1:2;
+        const thick=t===1?4:t===5||t===8?0:t===6?1:2;
         for(let k=0;k<thick;k++){
           let q=Math.sin(j*784.45+side*11+k*2.17+l.a)*.5+.5;
           if(q<.2&&t!==1)continue;
@@ -329,6 +403,12 @@ function drawDrive(){
           if(u<-size||u>w+size)continue;
           ctx.fillStyle='#1e291f55';ctx.beginPath();ctx.ellipse(u-size*.2,y,size*.46,size*.064,0,0,7);ctx.fill();
           ctx.drawImage(t===6||q<.59?scenery.fir:scenery.oak,u-size*.4,y-size*.95,size*.8,size)
+        }
+        if(t===8){
+          for(let k=1;k<6;k++){
+            let u=x+side*s*(2.45+noise(j*7,k*2,1)*10);
+            shape([u,y,u+.09*s,y-(.16+.04*k)*s,u+.12*s,y],k%2?'#687934':'#d3bf5d')
+          }
         }
         if(t===5||t===6){
           let u=x+side*s*(4.5+7*abs(Math.sin(j*5.7)));
@@ -345,6 +425,9 @@ function drawDrive(){
   }
   while(portals<spans.length)bore(spans[portals++]);
   if(tunnel)mist(half,horizon+h*.25,h*.41,'rgba(253,232,174,.13)');
+  const inside=trip.spans.find(a=>a.a<=position&&a.b>=position);
+  const cover=inside?sat(min(position-inside.a,inside.b-position)/16):0;
+  atmosphere(w,h,horizon,cover);
   // Windshield lining, reflections and two wiper arms.
   ctx.fillStyle=gradient(0,h,['#10304365','#def6fc08','#fbecbc02','#0d253722']);ctx.fillRect(0,0,w,h);
   for(let side of [-1,1]){
@@ -353,6 +436,9 @@ function drawDrive(){
     shape([0,0,.05*w,0,.01*w,h,0,h],'#37464d');
     shape([.062*w,0,.024*w,h],'#96a4a1',true,2);
     let base=h-$('#dash').offsetHeight*w/view.clientWidth;
+    if(trip.weather==='雨'){
+      ctx.translate(.205*w,base);ctx.rotate((.5-.5*Math.cos(trip.clock*4))*1.16);ctx.translate(-.205*w,-base)
+    }
     shape([.205*w,base,.119*w,base-.098*h,.096*w,base-.31*h],'#172125',true,5);
     shape([.119*w,base-.1*h,.079*w,base-.49*h],'#19272c',true,7);
     shape([.119*w,base-.1*h,.079*w,base-.49*h],'#556369',true,1.4);

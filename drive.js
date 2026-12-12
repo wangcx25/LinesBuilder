@@ -5,16 +5,17 @@ function beginDrive(plan,name='区间客运'){
   const legs=Array.isArray(plan)?plan:[plan];
   lastTrip={legs,name};driving=true;
   $('#drive').hidden=false;$('#toast').className='';
-  trip={legs,name,index:0,total:lengthOf(legs),completed:0,paid:0,auto:false,late:0};
+  trip={legs,name,index:0,total:lengthOf(legs),completed:0,paid:0,auto:false,late:0,clock:0};
   loadLeg()
 }
 function loadLeg(){
   cancelAnimationFrame(driveFrameId);pressed.clear();
   Object.assign(trip,{l:trip.legs[trip.index],d:0,v:0,paused:false,waiting:0});
-  $('#trip').innerHTML='<b></b><span></span><div><i></i></div>';
+  $('#trip').innerHTML='<b></b><span></span><small></small><div><i></i></div>';
   $('#trip b').textContent=trip.name+'　'+(trip.index+1)+' / '+trip.legs.length+'　'+label(trip.l);
   $('#pace').textContent=state.rate+'×';
   automatic(trip.auto);prepareScene();
+  $('#trip small').textContent=trip.weather+' · 始发候车 '+trip.crowdA.length+' 人';
   trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
 }
 function pauseDrive(){
@@ -33,6 +34,8 @@ function endDrive(){
 function arrival(){
   const l=trip.l,fast=trip.v>24,reward=Math.round(fare(l)*(fast?.8:1));
   trip.d=l.len;trip.v=0;trip.paid+=reward;trip.completed+=l.len;trip.late+=Number(fast);
+  const line=existing(l.a,l.b);
+  if(line)line.runs=(line.runs||0)+1;
   state.cash+=reward;state.income+=reward;pressed.clear();chime();
   if(trip.index<trip.legs.length-1){
     trip.waiting=5;save();
@@ -69,7 +72,7 @@ function gauge(){
 }
 function tick(now){
   if(!driving||trip.paused)return;
-  let dt=clamp((now-trip.stamp)/1000,0,.15);trip.stamp=now;
+  let dt=clamp((now-trip.stamp)/1000,0,.15);trip.stamp=now;trip.clock+=dt;
   let {l,d,v,auto}=trip,remain=l.len-d,ratio=state.rate/3600;
   let target=min(106,Math.sqrt(max(0,remain)*2*8.8/ratio)+1);
   let brake=auto?v>target:pressed.has('down'),power=auto?v<target-1:pressed.has('up')&&!brake;
@@ -85,7 +88,8 @@ function tick(now){
       v=remain=0;power=brake=false
     }
   }
-  let stopDist=v*v*ratio/(2*BRAKE),t=atRoute(l,d);
+  remain=max(0,l.len-trip.d);
+  let stopDist=v*v*ratio/(2*BRAKE),t=l.points[sceneIndex(l,trip.d)];
   let text=trip.waiting?'停站上下客':auto?'自动驾驶':v<1?'按住 ↑ 牵引起步':remain<=stopDist+.19&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
   $('#signals').innerHTML='<b>'+terrainNames[t.t]+' · '+text+'</b><br>地面海拔 '+t.h+' m　制动距离 '+km(stopDist);
   $('#speed').textContent=round(v);$('#trip span').textContent='距下一站 '+km(remain);
@@ -103,7 +107,7 @@ function control(k){
 }
 const dwell=document.createElement('section');dwell.id='dwell';dwell.hidden=true;
 dwell.innerHTML='<strong></strong><span></span><button>继续发车</button>';
-$('#drive').append(dwell);$('#dwell button').onclick=depart;
+$('#drive').append(dwell);bounds.observe(dwell);$('#dwell button').onclick=depart;
 $('#pace').onclick=()=>{state.rate=rates[(rates.indexOf(state.rate)+1)%rates.length];save();$('#pace').textContent=state.rate+'×'};
 for(let b of $$('[data-key]')){
   b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);control(b.dataset.key)};
