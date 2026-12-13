@@ -116,6 +116,7 @@ function skyline(w,h,F,horizon,theta){
   const skyWidth=max(w*1.36,h*.9);
   ctx.drawImage(scenery.sky,(w-skyWidth)*.5+Math.sin(theta)*w*.15,0,skyWidth,groundY);
   ctx.drawImage(relief,0,groundY-h*.68,w,h*.68);
+  distantDistricts(w,F,groundY-6,origin,cs,sn);
   box(0,groundY-19,w,19,gradient(groundY-19,groundY,['#a6c3c700','#95b9bc55']))
 }
 // Perpendicular samples are compressed laterally to keep rivers in the cab's field of view.

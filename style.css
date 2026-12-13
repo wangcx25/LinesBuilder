@@ -267,7 +267,12 @@ body.welcome main{height:100dvh}
 @media(max-width:990px){#dial{display:none}#signals{font-size:12px;padding:5px;min-width:177px}#levers{gap:5px}#levers button,#levers #horn,#levers #pace{width:66px;font-size:13px}#trip{max-width:calc(100vw - 115px)}}
 @media(max-width:760px){#dash{padding:7px 2px;flex-wrap:wrap;gap:5px}#levers button,#levers #horn,#levers #pace{width:min(17.5vw,82px);font-size:12px}#trip{flex-direction:column;align-items:flex-start;gap:0}#trip b{max-width:100%}#dwell{width:85%}}
 
+.town.tight:not(:hover):not(.selected) small{display:none}
+.town.tight>span{font-size:11px;padding:3px 4px}
+.town.tight:hover{z-index:5}
 .town.obstructing{visibility:hidden}
+.mixer input{min-width:65px;flex:1;max-width:55%;cursor:pointer}
+.mixer output{min-width:42px;text-align:right;font-variant-numeric:tabular-nums}
 .parts{display:flex;gap:3px 12px;flex-wrap:wrap;font-size:13px;line-height:1.5;color:#51564b}
 .parts span{white-space:nowrap}
 .parts span:last-child{font-weight:500;color:#706555}

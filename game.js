@@ -14,25 +14,12 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.5',unit=.1;
+const saveKey='linesbuilder.web.6',unit=.1;
 function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
-  return {gen:5,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
+  return {gen:6,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
 let state=null,persistent=true;
-try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
+try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
-let audioCtx;
-function tone(hz=530,duration=.08,type='sine',delay=0,vol=.06){
-  if(!state?.sound)return;
-  try{
-    audioCtx??=new AudioContext();
-    if(audioCtx.state==='suspended')audioCtx.resume();
-    let o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=audioCtx.currentTime+delay;
-    o.type=type;o.frequency.value=hz;g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(vol,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+duration);
-    o.connect(g).connect(audioCtx.destination);o.start(t);o.stop(t+duration+.02)
-  }catch{}
-}
-document.addEventListener('click',e=>{if(e.target.closest('button'))tone()},true);
-function chime(){[523,659,784,1046].forEach((h,i)=>tone(h,.32,'triangle',i*.1,.15))}
 let timer;
 function toast(s){
   clearTimeout(timer);$('#toast').textContent=s;$('#toast').className='show';
@@ -104,7 +91,7 @@ function nearest(x,y){
   return {idx,segment,hit:best*scale*scale<225}
 }
 function revise(nodes,record=true){
-  if(record)undo.push(route.nodes);
+  if(record){undo.push(route.nodes);soundscape.cue('survey')}
   route=survey(...sel,nodes);panel()
 }
 function removeNode(i){revise(route.nodes.filter((_,k)=>k!==i))}
@@ -138,6 +125,7 @@ function position(){
   cx=clamp(cx,mw/scale/2-PX,W+PX-mw/scale/2);
   cy=clamp(cy,mh/scale/2-PY,H+PY-mh/scale/2);
   offsetX=mw/2-cx*scale;offsetY=mh/2-cy*scale;
+  const labels=[];
   $$('.town').forEach((el,i)=>{
     let t=towns[i],lift=(t.pop>7?17:14)*scale;
     const nearLine=editable()&&route.points.some((p,j)=>j%3===0&&abs(p.x-t.x)*scale<80&&
@@ -147,6 +135,14 @@ function position(){
     el.style.pointerEvents=editable()?'none':'auto';
     el.classList.toggle('selected',sel.includes(i));
     el.classList.toggle('compact',scale<1.25);
+    el.classList.remove('tight');
+    const x=t.x*scale,y=t.y*scale-lift;
+    for(const other of labels){
+      if(abs(other.x-x)<(scale<1.25?100:131)&&abs(other.y-y)<33){
+        el.classList.add('tight');other.el.classList.add('tight')
+      }
+    }
+    labels.push({el,x,y});
     el.title=t.name+' · '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米'
   });
   let k=scale>3?2:5;
@@ -200,7 +196,7 @@ map.onpointerup=e=>{
   if(!drag||!e.isPrimary)return;
   const d=drag;drag=null;
   if(d.moved){
-    if(d.before){undo.push(d.before);panel()}
+    if(d.before){undo.push(d.before);soundscape.cue('survey');panel()}
     return
   }
   let {x,y}=loc(e);
@@ -427,7 +423,7 @@ function storeService(start){
   const name=draftName.trim()||'客运 '+state.serial;
   const entry={name,ids:draft.slice()};
   if(editing>=0)state.services[editing]=entry;else {state.services.push(entry);state.serial++}
-  save();if(start){modal.close();stopPlanning();beginDrive(legsOf(entry.ids),name)}else trips()
+  save();soundscape.cue('store');if(start){modal.close();stopPlanning();beginDrive(legsOf(entry.ids),name)}else trips()
 }
 $('#schedule').onclick=()=>trips();
 
@@ -443,7 +439,7 @@ function construct(){
   state.lines.push({a:l.a,b:l.b,nodes:l.nodes});tracks.push(l);
   renderTracks();
   let won=connected()===towns.length&&!state.won;if(won)state.won=true;
-  save();stats();chime();panel();
+  save();stats();soundscape.cue('built');panel();
   dialog(won?'全线贯通！':'线路已通车', '<p>'+label(l)+(won?' 开通了，全部城镇已连为一体！你可以继续运营和扩建。':'')+'</p>'+
     row('双线里程',km(l.len))+row('区间限时',clockText(scheduled(l)))+row('工程支出',money(amount))+row('剩余资金',money(state.cash))+row('预计单程收入',money(fare(l)))+
     actions(btn('继续建设','continue'),btn('模拟驾驶','go',true)),false)
@@ -451,7 +447,7 @@ function construct(){
 function buildStation(){
   let i=sel[0],price=stationCost(i);
   if(has(i)||price>state.cash)return;
-  state.cash-=price;state.stations.push(i);save();stats();panel();chime();toast(towns[i].name+'站已建成，花费 '+money(price))
+  state.cash-=price;state.stations.push(i);save();stats();panel();soundscape.cue("station");toast(towns[i].name+'站已建成，花费 '+money(price))
 }
 function overview(){
   dialog(regionName,'<p>建设目标 · 将全部 '+towns.length+' 座城镇连成一个铁路网。</p>'+
@@ -480,6 +476,7 @@ function generate(){
   if(creating)return;
   creating=true;
   const next=fresh(+$('#kind').value,undefined,+$('#count').value,+$('#difficulty').value);
+  next.music=state?.music??55;next.effects=state?.effects??75;
   next.sound=state?.sound??true;next.rate=state?.rate||20;
   if(state?.seed===next.seed)next.seed=(next.seed+1)>>>0;
   $('#dialogBody').innerHTML='<h2>正在生成地图…</h2><p>计算海拔、河道和城镇位置</p>';
@@ -489,15 +486,25 @@ function generate(){
   }))
 }
 
+function mixers(){
+  return [['music','地图音乐',55],['effects','行车与操作音效',75]].map(([key,title,value])=>
+    '<label class="row mixer">'+title+'<input type="range" min="0" max="100" data-volume="'+key+'" value="'+(state[key]??value)+'"><output>'+(state[key]??value)+'%</output></label>').join('')
+}
+modal.addEventListener('input',e=>{
+  const key=e.target.dataset.volume;
+  if(!key)return;
+  state[key]=+e.target.value;e.target.nextElementSibling.value=state[key]+'%';
+  soundscape.update();save()
+});
 function settings(){
   dialog('游戏设置',row('本地存档',persistent?'自动保存':'浏览器限制，仅本次有效')+
-    '<div class="row">游戏音效'+btn(state.sound?'已开启':'已关闭','audio')+'</div>'+
+    '<div class="row">声音总开关'+btn(state.sound?'已开启':'已关闭','audio')+'</div>'+mixers()+
     '<p class="note">进度保存在当前浏览器中，请使用同一文件路径和浏览器继续游戏。</p>'+
     actions(btn('新关卡','new'),btn('返回游戏','close',true)))
 }
 function toggleSound(){
   state.sound=!state.sound;save();$('#sound').innerHTML=svg(state.sound?'sound':'mute');
-  $('#sound').title=state.sound?'关闭音效':'开启音效';if(state.sound)tone(780)
+  $('#sound').title=state.sound?'关闭音效':'开启音效';soundscape.update();if(state.sound)soundscape.cue('town')
 }
 $('#sound').onclick=toggleSound;$('#settings').onclick=settings;$('#region').onclick=overview;
 $('#help').onclick=()=>dialog('站长手册',
@@ -506,6 +513,7 @@ $('#help').onclick=()=>dialog('站长手册',
   '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万。</p>'+
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。每次发车随机生成沿线天气。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
+  '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+
   '<p><b>运行图</b>　每区间首次牵引开始计时，停站和暂停不计时。晚点每开始一分钟扣 5%，最多 30%。进站超过 24 km/h 另扣 20%。上坡需增加牵引，下坡应提前制动。大站自动转入站台股道。</p>'+
   actions(btn('知道了','close',true)));
 function dismiss(){
@@ -517,6 +525,7 @@ function dismiss(){
 modal.oncancel=e=>{e.preventDefault();dismiss()};
 modal.onclick=e=>{if(e.target===modal&&!driving)dismiss()};
 document.addEventListener('keydown',e=>{
+  if(state&&!e.repeat&&e.key.toLowerCase()==='m'&&!modal.open&&!e.ctrlKey&&!e.metaKey&&!e.altKey){toggleSound();toast(state.sound?'声音已开启':'已静音');return}
   if(e.key==='Escape'&&planning){e.preventDefault();dismiss();return}
   if(e.key==='Escape'&&!modal.open){if(driving){e.preventDefault();pauseDrive()}else setMode(mode)}
 });

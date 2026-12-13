@@ -122,11 +122,62 @@ function landscape(kind,difficulty){
   return flip
 }
 const placeNames='云溪 鹿鸣 松林 澄江 白鹭 望川 江宁 长桥 竹海 松阳 东湖 龙泉 南安 西原 金陵 雁回 清远 玉山 石门 鹤岭 玉泉 枫林 青石 南江 九溪 北塘 柳湾 柏林 落霞 平湖 青浦 新丰 水口 临川 临海 锦城 北山 江湾 金谷 双桥 青岚 百合 香山 桐城 槐安 星川 龙津 南浦 宁川 云岭 安平 河阳 水岸 大同 青云 桃源'.split(' ');
-function settlements(count,kind,flip){
+// Score the corridor to the nearest settlement, not just the new town's elevation.
+function barrier(a,b){
+  let cost=0;
+  for(let k=1;k<12;k++){
+    const i=cell(a.x+(b.x-a.x)*k/12,a.y+(b.y-a.y)*k/12),t=land[i];
+    cost+=t===2?1.6:t===5||t===9?1:t===6?.65:t===4?.32:t===3?.2:0
+  }
+  return sat(cost/4)
+}
+function regionalSites(candidates,count,kind,island){
+  const hubs=clamp(round(count/9),1,3),remote=round(count/7);
+  const sites=[],centers=[];
+  for(const c of candidates){
+    c.distance=Infinity;
+    c.suitability=1.4-.94*sat(c.z/680)-.29*sat(abs(c.d-23)/31)-(c.harsh?1.24:0)
+      -.65*sat((c.z-720)/380)+.35*noise(c.x,c.y,105)
+  }
+  for(let id=0;id<count;id++){
+    const offshore=kind===6&&id===0,rank=id-(kind===6?1:0);
+    const hub=!offshore&&rank<hubs,outpost=offshore||id>=count-remote;
+    const cluster=!hub&&!outpost&&rank<round(count*.64);
+    const center=centers[rank%hubs],prev=sites.at(-1);
+    let best,score=-Infinity;
+    for(const c of candidates){
+      if(prev){
+        const u=c.x-prev.x,v=c.y-prev.y,r=Math.hypot(u,v);
+        c.spacing=min(c.spacing,max(abs(u)/93,abs(v)/49));
+        if(r<c.distance){c.distance=r;c.blocked=barrier(c,prev)}
+      }
+      if(!c.distance)continue;
+      let val=c.suitability+rng()*.46;
+      if(hub)val+=min(c.distance/218,1)*1.53;
+      else if(outpost){
+        val=.59*c.suitability+min(1.5,c.distance/148)*2.12+(c.blocked||0)*1.28+rng()*.38
+      }else if(cluster){
+        const r=Math.hypot(c.x-center.x,c.y-center.y);
+        val-=abs(r-75)/74+barrier(c,center)*.95;
+      }else val+=min(c.distance/120,1)*.97;
+      // Keep labels legible at overview scale while allowing staggered neighbours.
+      if(c.spacing<1)val-=8+15*(1-c.spacing);
+      if(kind===6&&id<2&&island(c)!==offshore)val-=50;
+      if(val>score){score=val;best=c}
+    }
+    if(hub)centers.push(best);
+    const city=hub||cluster&&best.suitability>.65&&rng()<.62;
+    best.pop=round((outpost?1.1+rng()*3.2:best.harsh?1.2+rng()*4.7:
+      city?9.3+rng()*8.6:2.1+rng()*6.6)*10)/10;
+    sites.push(best)
+  }
+  return sites
+}
+function settlements(count,kind,flip,generation=6){
   const names=placeNames.slice();
   regionName=names.splice(rand(0,names.length-1),1)[0]+pick(['郡','州','地区','府']);
   towns=[];
-  // Farthest-point placement with preference for river terraces and low valleys.
+  // Keep the same initial candidate stream for legacy maps.
   const candidates=[];
   for(let j=0;j<12500;j++){
     let x=rand(round(60*extent),round(775*extent)),y=rand(round(72*extent),round(345*extent)),i=cell(x,y);
@@ -136,9 +187,10 @@ function settlements(count,kind,flip){
   }
   // Reserve a dry site on an island and a mainland site even in small maps.
   const island=c=>(flip?W-c.x:c.x)>555*extent;
+  const sites=generation>=6?regionalSites(candidates,count,kind,island):null;
   for(let id=0;id<count;id++){
-    let best,score=-Infinity,prev=towns.at(-1);
-    for(let c of candidates){
+    let best=sites?.[id],score=-Infinity,prev=towns.at(-1);
+    if(!sites)for(let c of candidates){
       if(prev)c.spacing=min(c.spacing,Math.hypot((c.x-prev.x)/107,(c.y-prev.y)/72));
       let value=min(1.34,c.spacing)-min(1,c.z/700)*.38-.002*abs(c.d-22)+rng()*.125;
       if(c.z>770)value-=min(.48,(c.z-770)*.0015);
@@ -150,6 +202,7 @@ function settlements(count,kind,flip){
     }
     let {x,y}=best,pop=round(15+Math.pow(rng(),1.7)*164)/10;
     if(best.harsh)pop=round(10+(pop-1.5)*(rng()<.12?9:4.4))/10;
+    if(sites)pop=best.pop;
     towns.push({x,y,id,pop,biome:best.biome,name:names.splice(rand(0,names.length-1),1)[0]+(pop>=9?'市':'镇')});
     for(let v=-18;v<=18;v++)for(let u=-23;u<=23;u++){
       let i=cell(x+u,y+v),f=sat((Math.hypot(u,v*1.34)-9)/14);
@@ -160,10 +213,10 @@ function settlements(count,kind,flip){
     }
   }
 }
-function createWorld(seed,kind=0,count=20,difficulty=1,generation=5){
+function createWorld(seed,kind=0,count=20,difficulty=1,generation=6){
   setExtent(count,generation);
   rng=random(seed);noiseGrid=Float32Array.from({length:66000},rng);
-  const flip=landscape(kind,difficulty);settlements(count,kind,flip);renderWorld()
+  const flip=landscape(kind,difficulty);settlements(count,kind,flip,generation);renderWorld()
 }
 
 // Relief is lit from the northwest using the derivatives of the elevation field.

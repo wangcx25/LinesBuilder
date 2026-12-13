@@ -124,14 +124,14 @@ function groundTexture(grass=false){
   }
   ctx.putImageData(img,0,0);return c
 }
-// 920 visual metres per route kilometre, ten times v0.3. The clock is independent.
-const OPTICAL=920,limitZ=470;
+// Four times v0.5's optical flow. Physics and timetable still use route kilometres.
+const OPTICAL=3680,limitZ=470;
 function prepareScene(){
   rng=random(state.seed^5245);
   if(scenery.seed!==state.seed){
     scenery.sky=panorama(2100,520);scenery.gravel=groundTexture();scenery.grass=groundTexture(true);
     scenery.fir=foliage('fir');scenery.oak=foliage('oak');scenery.rock=cutting();
-    scenery.houses=Array.from({length:16},(_,i)=>facade(i));scenery.seed=state.seed
+    scenery.houses=Array.from({length:16},(_,i)=>facade(i));scenery.atlas=districtAtlas();scenery.seed=state.seed
   }
   let l=trip.l;
   trip.weather=forecast(l);
@@ -148,6 +148,7 @@ function prepareScene(){
     }
     return nearest?{id:nearest.id,level}:null
   });
+  trip.details=districtPlan(l);
   // Track structures use the exact same sampled chainage as the survey.
   trip.spans=[];
   for(let p of l.points){
@@ -370,12 +371,19 @@ function drawDrive(){
   }
   for(let j=Math.floor((position+limitZ)/3);j*3>position+near;j--){
     let z=j*3-position;
-    while(portals<spans.length&&z<spans[portals].a-position){bore(spans[portals++]);mast[1]=null}
+    while(portals<spans.length&&z<spans[portals].a-position){ctx.globalAlpha=1;bore(spans[portals++]);mast[1]=null}
     let t=terrainAt(z);if(t===2)continue;
     let p=point(z),{x,y,s}=p;
     const m=j*3,from=m<105,to=abs(z-remain)<105;
     const station=from||to,hood=trip.neighborhoods[indexAt(z)];
-    ctx.globalAlpha=clamp(1-(z/500)**2,.1,1);
+    ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
+    if(t!==3&&t!==9){
+      const bands=trip.fields[indexAt(z)];
+      if(j%5===0){
+        backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
+      }
+      localDetails(trip.details.get(j),p,point)
+    }
     if(t===3||t===9){
       let q=point(z+3.05);
       for(let side of [-1,1]){
@@ -391,7 +399,7 @@ function drawDrive(){
         const x=sideP.x;
         if(hood){
           const {id,level}=hood;
-          if(j%7===0&&noise(j*5,side*81,2)<.34+level*.77)
+          if(j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
             cityBlock(sideP,projectSide(point(z+15),off),side,id,j,level);
           if(!station&&j%9===0&&noise(j*8,side*46,2)>.52)
             streetCar(sideP,projectSide(point(z+(j%4===0?9:4)),off),side,j);
@@ -422,13 +430,20 @@ function drawDrive(){
         const bi=indexAt(z),bp=l.points[bi],bn=l.points[bi+1]||bp;
         const next=trip.fields[bi+1]||trip.fields[bi];
         const fraction=(z+position-bp.len*OPTICAL)/max(.01,(bn.len-bp.len)*OPTICAL);
+        if(t===0){
+          farmland(sideP,sideQ,side,m,bands);
+          if(j%41===0&&bands[1].t===0&&bands[1].water>3&&noise(Math.floor(m/888)*4,side*17,1)>.71){
+            streetCar(projectSide(sideP,side*7),projectSide(point(z+4),off+side*7),side,j)
+          }
+        }
         banks(sideP,sideQ,side,bands,side===1?next.right:next.left,sat(fraction),
           sat(fraction+3/max(.01,(bn.len-bp.len)*OPTICAL)),m);
-        const thick=t===1?4:t===5||t===8?0:t===6?1:2;
+        const thick=t===1?4:t===5||t===8?0:t===6||t===0?1:2;
         for(let k=0;k<thick;k++){
-          let q=Math.sin(j*784.45+side*11+k*2.17+l.a)*.5+.5;
-          if(q<.2&&t!==1||bands[min(4,k+1)].water<0||bands[0].water<0)continue;
-          let size=s*(3.6+5*q)*(t===6?.6:1),u=x+side*s*(4.7+k*8+Math.abs(Math.sin(j*63+k*47))*9);
+          let q=noise(j*17+side*73,k*31+l.a,1);
+          if(t===0&&noise(j,side*8,14)<.48)continue;
+          if(q<(t===0?.72:.2)&&t!==1||bands[min(4,k+1)].water<0||bands[0].water<0)continue;
+          let size=s*(3.6+5*q)*(t===6?.6:1),u=x+side*s*(4.7+k*8+noise(j*7,k,1)*(t===0?4:9));
           if(u<-size||u>w+size)continue;
           ctx.fillStyle='#1e291f55';ctx.beginPath();ctx.ellipse(u-size*.2,y,size*.46,size*.064,0,0,7);ctx.fill();
           ctx.drawImage(t===6||q<.59?scenery.fir:scenery.oak,u-size*.4,y-size*.95,size*.8,size)
@@ -436,7 +451,8 @@ function drawDrive(){
         if(t===8){
           for(let k=1;k<6;k++){
             let u=x+side*s*(2.45+noise(j*7,k*2,1)*10);
-            shape([u,y,u+.09*s,y-(.16+.04*k)*s,u+.12*s,y],k%2?'#687934':'#d3bf5d')
+            const h=(.06+.13*noise(j*5,k*9,1))*s;
+            shape([u-.11*s,y-h,u,y,u+.015*s,y-h*1.4,u+.038*s,y,u+.15*s,y-h*.76,u+.064*s,y],k%2?'#657333aa':'#c7ad50b3')
           }
         }
         if(t===5||t===6){

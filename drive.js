@@ -16,21 +16,22 @@ function loadLeg(){
   $('#pace').textContent=state.rate+'×';
   automatic(trip.auto);prepareScene();
   trip.limit=scheduled(trip.l);
+  trip.stopCap=null;trip.power=trip.brake=false;soundscape.update();soundscape.cue('depart');
   $('#trip small').textContent=trip.weather+' · 候车 '+trip.crowdA.length+' 人';
   trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
 }
 function pauseDrive(){
   if(!driving||trip.paused)return;
-  trip.paused=true;pressed.clear();cancelAnimationFrame(driveFrameId);
-  dialog('驾驶暂停','<p>'+esc(trip.name)+' · '+label(trip.l)+' · 剩余 '+km(trip.l.len-trip.d)+'</p><p>途中退出会保留已到站区间的票款，未完成的区间不结算。</p>'+actions(btn('退出驾驶','leave'),btn('继续驾驶','close',true)))
+  trip.paused=true;soundscape.update();pressed.clear();cancelAnimationFrame(driveFrameId);
+  dialog('驾驶暂停','<p>'+esc(trip.name)+' · '+label(trip.l)+' · 剩余 '+km(trip.l.len-trip.d)+'</p><p>途中退出会保留已到站区间的票款，未完成的区间不结算。</p>'+mixers()+actions(btn('退出驾驶','leave'),btn('继续驾驶','close',true)))
 }
 function resumeDrive(){
   if(!driving||!trip.paused)return;
-  trip.paused=false;trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
+  trip.paused=false;soundscape.update();trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
 }
 function endDrive(){
   $('#dwell').hidden=true;
-  cancelAnimationFrame(driveFrameId);driving=false;$('#drive').hidden=true;pressed.clear();stats();setMode(0)
+  cancelAnimationFrame(driveFrameId);driving=false;soundscape.update();$('#drive').hidden=true;pressed.clear();stats();setMode(0)
 }
 function arrival(){
   const l=trip.l,fast=trip.v>24,delay=max(0,Math.ceil(trip.elapsed-trip.limit));
@@ -42,7 +43,7 @@ function arrival(){
   trip.d=l.len;trip.v=0;trip.paid+=reward;trip.completed+=l.len;
   const line=existing(l.a,l.b);
   if(line)line.runs=(line.runs||0)+1;
-  state.cash+=reward;state.income+=reward;pressed.clear();chime();
+  state.cash+=reward;state.income+=reward;pressed.clear();soundscape.cue('arrive');
   if(trip.index<trip.legs.length-1){
     trip.waiting=5;save();
     $('#dwell').hidden=false;
@@ -76,6 +77,20 @@ function gauge(){
   c.font='bold 15px Arial';c.fillStyle='#b6c6cd';c.fillText('km/h',0,35);
   c.restore()
 }
+// Work backwards over the last 1.5 km. Each 10 m segment limits entry
+// speed using its own slope and a margin for the discrete brake controller.
+function stopProfile(l,grade){
+  const cap=[4];
+  for(let j=1;j<=150;j++){
+    const slope=grade(max(0,l.len-(j-.5)*.01));
+    const decel=min(1.2,(BRAKE+.035316*slope)*.81);
+    cap.push(Math.sqrt(cap[j-1]**2+72*decel))
+  }
+  return remaining=>{
+    const f=clamp(remaining*100,0,150),i=Math.floor(f);
+    return min(106,blend(cap[i],cap[min(150,i+1)],f-i))
+  }
+}
 function advance(seconds){
   const {l,auto}=trip;
   let power=false,brake=false;
@@ -83,7 +98,8 @@ function advance(seconds){
   while(seconds>0){
     const dt=min(.2,seconds);seconds-=dt;
     const remaining=l.len-trip.d,grade=trip.grade(trip.d);
-    const target=min(106,Math.sqrt(max(0,remaining)*7200*1.16)+2);
+    if(auto&&!trip.stopCap)trip.stopCap=stopProfile(l,trip.grade);
+    const target=auto?trip.stopCap(remaining):0;
     brake=auto?trip.v>target:pressed.has('down');
     power=auto?trip.v<target-1:pressed.has('up')&&!brake;
     trip.started||=power||trip.v>0;
@@ -114,6 +130,7 @@ function tick(now){
       power=brake=false
     }
   }
+  trip.power=power;trip.brake=brake;
   const {v,elapsed,limit}=trip,remain=max(0,l.len-trip.d),grade=trip.grade(trip.d);
   const stopDist=v*v/(7200*(BRAKE+.035316*grade)),t=l.points[sceneIndex(l,trip.d)];
   const yard=yardAt(trip.d*OPTICAL),platformNo=yard.home.platform;
@@ -135,6 +152,7 @@ function automatic(value){
 function control(k){
   if(!driving||trip.paused)return;
   if(trip.waiting){if(k==='up')depart();return}
+  if(!pressed.has(k))soundscape.cue(k);
   if(trip.auto)automatic(false);pressed.add(k)
 }
 const dwell=document.createElement('section');dwell.id='dwell';dwell.hidden=true;
@@ -150,5 +168,5 @@ window.addEventListener('keydown',e=>{if(driving&&!trip.paused&&keys[e.key]){e.p
 window.addEventListener('keyup',e=>pressed.delete(keys[e.key]));
 window.addEventListener('blur',()=>{if(driving)pauseDrive()});
 $('#auto').onclick=()=>automatic(!trip.auto);
-$('#horn').onclick=()=>{tone(349,.8,'triangle',0,.16);tone(466,.85,'triangle',0,.12)};
+$('#horn').onclick=()=>soundscape.cue('horn');
 $('#exit').onclick=pauseDrive;
