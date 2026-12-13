@@ -133,9 +133,9 @@ function districtPlan(l){
   return plan
 }
 // Road and field edges follow the same perspective as the track.
-function farmland(p,q,side,m,bands){
-  const n=Math.floor(m/222),col=noise(n*4,side*17,1),road=noise(Math.floor(n/4)*4,side*17,1)>.71;
-  if(!road&&col<.54)return;
+function farmland(p,q,side,m,bands,j){
+  const n=Math.floor(m/222),col=noise(n*4,side*17,1);
+  if(col<.45)return;
   const colors=['#b9ab59','#99a64a','#d9b360','#899743','#abc16b','#c9bd76'];
   function patch(a,b,c){
     shape([p.x+p.s*a*side,p.y,p.x+p.s*b*side,p.y,q.x+q.s*b*side,q.y-.5,q.x+q.s*a*side,q.y-.5],c)
@@ -148,10 +148,9 @@ function farmland(p,q,side,m,bands){
     for(let x=a+1;x<b;x+=2.38)patch(x,x+.28,'#584c2059');
     if(m%222<5)patch(a,b,'#7d8539')
   }
-  if(road&&bands[1].t===0&&bands[1].water>2){
-    patch(15.6,22.4,'#c6b998');patch(16,22,'#646a69');
-    patch(16.12,16.25,'#fffbe2');patch(21.72,21.85,'#fffbe2');
-    if(m%12<6)patch(18.91,19.07,'#ffe8ad')
+  if(bands[1].t===0&&bands[1].water>2&&j%74>=24&&j%74<41&&j%5===0&&col>.55){
+    const dist=10.6+noise(j,side,1)*3.85;
+    resident(projectSide(p,side*dist),j+4,side,true)
   }
 }
 function livestock(u,y,s,k){
@@ -239,12 +238,14 @@ function crossing(p,point,walk,side){
       shape([...edge(a,h),...edge(b,h),...edge(b,h+1.12),...edge(a,h+1.12)],'#818e91');
       shape([...edge(a,h+1.12),...edge(b,h+1.12)],'#ede5cf',true,max(1,.16*s))
     }
-    const u=x+(((trip.clock*9+z*.012)%66)-33)*s;
-    box(u,beam-4.2*s,7*s,2.8*s,'#aa4935');box(u+7*s,beam-3.7*s,2.5*s,2.4*s,'#e4d6b5');
-    box(u+8*s,beam-3.54*s,1.5*s,.8*s,'#405a6b');
-    box(u,beam-1.7*s,9.5*s,.32*s,'#252b31');
-    for(let pos of [.82,2.17,7.9]){
-      ctx.beginPath();ctx.arc(u+pos*s,beam-1.49*s,.46*s,0,7);ctx.fillStyle='#29333b';ctx.fill()
+    for(const sign of [-1,1]){
+      const phase=(trip.life.time*(sign>0?10:7)+(sign>0?42:17))%92-46;
+      profileCar(x+sign*phase*s,beam-1.1*s,s,sign,sign>0?6:3)
+    }
+  }else{
+    for(let i=0;i<5;i++){
+      const u=((trip.life.time*1.35+i*8)%42-21)*(i%2?1:-1);
+      resident({x:x+u*s,y:beam-s,s},i,i%2?1:-1)
     }
   }
   line(h,h+.82,walk?'#426974':'#9c9f9a');line(h+.78,h+1,'#e6deca');
@@ -257,11 +258,7 @@ function crossing(p,point,walk,side){
     if(walk)shape([u,beam-1.01*s,u+2.6*s,beam-3.51*s],'#e5eadf',true,max(.6,.089*s))
   }
   line(h+1.96,h+2.1,'#526368');
-  if(!walk){
-    box(x-6.1*s,beam-1.54*s,7.4*s,1.45*s,'#1b745e');
-    ctx.fillStyle='#f8f2df';ctx.textAlign='center';ctx.font='bold '+max(2,s*.71)+'px sans-serif';
-    ctx.fillText('↑ 城区　环线 ↗',x-2.4*s,beam-.48*s);ctx.textAlign='start'
-  }
+  if(!walk)roadSign(p,h,side)
 }
 function localDetails(items,p,point){
   if(!items)return;

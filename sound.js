@@ -129,14 +129,46 @@ const soundscape=(()=>{
       }
     }
   }
-  function cue(kind){
+  function cue(kind,side=0){
     if(!ac||!state?.sound||document.hidden)return;
     const at=ac.currentTime+.007;
     const bells=(list,volume=.112)=>list.forEach((hz,i)=>{
       note(hz,at+i*.105,.63,volume);
       note(hz*2.01,at+i*.105,.21,volume*.25)
     });
+    // Route outdoor sounds through the cab bus, including mute and pause.
+    function outside(){
+      if(!ac.createStereoPanner||!side)return cab;
+      const node=ac.createStereoPanner();node.pan.value=side*.64;node.connect(cab);
+      setTimeout(()=>node.disconnect(),3200);
+      return node
+    }
     switch(kind){
+      case 'ship':{
+        const dest=outside();
+        for(const hz of [109,146,218,292])note(hz,at,2.46,hz<160?.15:.048,'triangle',dest,.19,hz*.976);
+        burst(280,at,.94,.146,dest);
+        break
+      }
+      case 'oncoming':{
+        const dest=outside();
+        for(const hz of [370,440,554]){
+          note(hz,at,1.18,.077,'triangle',dest,.065,hz*.88);
+          note(hz,at+.32,.88,.042,'sine',dest,.08,hz*.85)
+        }
+        break
+      }
+      case 'bell':
+        for(let j=0;j<4;j++){
+          note(812,at+j*.41,.64,.072,'sine',cab);
+          note(1312,at+j*.41,.41,.047,'sine',cab)
+        }
+        break;
+      case 'chirp':{
+        const dest=outside();
+        for(let j=0;j<3;j++)note(2430+j*124,at+j*.155,.124,.017,'sine',dest,.035,3520);
+        break
+      }
       case 'town':bells([392,493.88],.068);break;
       case 'survey':burst(1790,at,.105,.12);note(620,at,.14,.073,'triangle',fx,.006,890);break;
       case 'store':bells([587.33,739.99,880]);break;

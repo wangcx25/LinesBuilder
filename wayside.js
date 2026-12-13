@@ -49,7 +49,7 @@ function facade(i){
   return c
 }
 function cityBlock(p,q,side,id,j,strength){
-  const town=towns[id],dist=12+11*noise(j*7,id,4),width=11+noise(j,id,3)*6;
+  const town=towns[id],dist=15.5+9*noise(j*7,id,4),width=11+noise(j,id,3)*6;
   const high=noise(j*91,side*57+id,6);
   const floors=clamp(round((1+town.pop*.56)*strength*high)+1,2,9);
   const pic=scenery.houses[floors-2+(high<.5?0:8)],height=floors*3.2;
@@ -75,25 +75,6 @@ function cityBlock(p,q,side,id,j,strength){
     shape([x-1,p.y-height*p.s,x+width*p.s*.5,p.y-(height+2.1)*p.s,x+width*p.s+1,p.y-height*p.s],high<.6?'#90493c':'#595752');
     shape([ax,p.y-height*p.s,bx,q.y-height*q.s,bx+side*width*.5*q.s,q.y-(height+2.1)*q.s,ax+side*width*.5*p.s,p.y-(height+2.1)*p.s],'#624942')
   }else box(x+width*p.s*.25,p.y-(height+1.2)*p.s,width*p.s*.4,p.s*1.2,'#9a958d')
-}
-function streetCar(p,q,side,j){
-  const bus=j%4===0,tall=bus?2.6:1.38,width=bus?2.25:1.74;
-  const offset=side*11.25,front=p.x+p.s*offset,back=q.x+q.s*offset;
-  const s=p.s,y=p.y,edge=front-s*side*width*.5,end=back-q.s*side*width*.5;
-  const color=bus?'#3c928d':['#c1c9ce','#b45543','#f3eada','#54697e'][abs(j*side)%4];
-  const u=front-s*width*.5;
-  function band(a,b,c){
-    shape([edge,y-s*a,edge,y-s*b,end,q.y-q.s*b,end,q.y-q.s*a],c)
-  }
-  band(.1,tall,color);band(.82,tall-.13,'#24394a');
-  band(.24,.32,'#43474b');
-  box(u,y-s*tall,width*s,s*(tall-.16),color);
-  box(u+s*.09,y-s*(tall-.12),s*(width-.18),s*(tall-.9),'#254052');
-  for(let k of [-1,1]){
-    box(front+k*(width*.5-.2)*s-.12*s,y-.32*s,.24*s,.32*s,'#202328');
-    box(front+k*(width*.5-.24)*s-.15*s,y-.68*s,.3*s,.16*s,side===1?'#c92623':'#fff0bc')
-  }
-  box(front-.22*s,y-.44*s,s*.44,s*.15,'#426986')
 }
 function crowd(id,l){
   const n=passengers(id,l),r=random(state.seed^Math.imul(id+1,195311));

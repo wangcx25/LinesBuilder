@@ -13,14 +13,26 @@ function junction(l,id){
     const delta=heading-incoming;
     // Sign in the cab's frame, including on reverse runs.
     const side=(Math.sin(delta)>0?1:-1)*(back?-1:1);
-    branches.push({side,name:dest.name,angle:abs(Math.atan2(Math.sin(delta),Math.cos(delta)))})
+    branches.push({side,id:other,name:dest.name,heading,angle:abs(Math.atan2(Math.sin(delta),Math.cos(delta)))})
+  }
+  // Continuing straight through a junction is the main route. At the first
+  // station use the busiest connection, then destination population as a tie-break.
+  let diverge=null;
+  if(!back&&branches.length){
+    const prev=trip.legs[trip.index-1];
+    const priority=id=>(existing(home.id,id)?.runs||0)*.7+towns[id].pop;
+    const score=(id,angle)=>prev?Math.cos(angle-direction(prev,prev.len)):priority(id);
+    const main=branches.reduce((a,b)=>score(a.id,a.heading)>score(b.id,b.heading)?a:b);
+    if(score(main.id,main.heading)>score(l.b,incoming)+.001&&main.angle>.08){
+      diverge={side:-main.side,offset:clamp(main.angle*25,14,39),main}
+    }
   }
   const large=home.pop>=9||branches.length>=2;
   // Each direction has an outer platform loop at a large station.
   const parked=large&&(home.pop>=12||branches.length>0||Math.random()<.45);
   let platform=large&&l.a<l.b?2:1;
   if(!back&&trip.index&&trip.traffic?.end.id===id)platform=trip.traffic.end.platform;
-  return {id,large,parked,platform,branches:branches.sort((a,b)=>a.angle-b.angle)}
+  return {id,large,parked,platform,diverge,branches:branches.sort((a,b)=>a.angle-b.angle)}
 }
 function timetable(l){
   const start=junction(l,l.a),end=junction(l,l.b),total=l.len*OPTICAL;
@@ -38,6 +50,11 @@ function yardAt(m){
   const distance=home===start?m:abs(total-m);
   return {home,distance,shift:home.large?spacing*(1-smooth((distance-120)/238)):0}
 }
+function runningOffset(m){
+  const branch=trip.traffic.start.diverge;
+  const bend=branch?branch.side*branch.offset*smooth((m-200)/385):0;
+  return yardAt(m).shift+bend
+}
 function turnout(m){
   const {home,distance,shift}=yardAt(m);
   const offsets=[-spacing-shift];
@@ -48,6 +65,12 @@ function turnout(m){
       const side=branch.side,i=side>0?1:0;
       if(n[i]>=2)continue;
       const factor=smooth((distance-143-35*n[i])/410);
+      if(home.diverge?.main===branch){
+        const lead=distance>200?smooth((distance-200)/385):0;
+        const outside=side<0?-spacing-2*shift:0;
+        if(lead>.004)offsets.push(outside+side*lead*home.diverge.offset);
+        n[i]++;continue
+      }
       const extra=(32+branch.angle*21+24*n[i]++)*factor;
       if(extra>.1)offsets.push((side<0?-spacing-2*shift:0)+side*extra)
     }

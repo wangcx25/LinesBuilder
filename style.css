@@ -328,6 +328,8 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 
 #trip em{font:600 14px/1.5 "Microsoft YaHei",sans-serif;color:#d7eeff;white-space:nowrap;font-variant-numeric:tabular-nums}
 #trip em.late{color:#ff9986}
+#scenic{height:21px;width:21px;cursor:pointer}
+#levers #pace{line-height:1.12;white-space:normal}
 #mapSize{color:#16645a;font-weight:700;font-size:14px}
 @media(max-width:1060px){#trip{gap:9px;font-size:14px}#trip em{font-size:12px}}
 @media(max-width:760px){#trip{gap:0}#trip em{font-size:11px}#signals{min-width:184px}}

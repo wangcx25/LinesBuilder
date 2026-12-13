@@ -149,6 +149,7 @@ function prepareScene(){
     return nearest?{id:nearest.id,level}:null
   });
   trip.details=districtPlan(l);
+  trip.life=routeLife(l);
   // Track structures use the exact same sampled chainage as the survey.
   trip.spans=[];
   for(let p of l.points){
@@ -187,8 +188,8 @@ function drawDrive(){
   };
   const curve=new Float32Array(limitZ+3),rise=new Float32Array(limitZ+3),theta=angle(position);
   // Station turnout and roadbed are evaluated at world distances, independent of frame rate.
-  const originShift=yardAt(position).shift;
-  const yaw=(yardAt(position+2).shift-originShift)/2;
+  const originShift=runningOffset(position);
+  const yaw=(runningOffset(position+2)-originShift)/2;
   const rows=new Float32Array(limitZ+3);
   rows[0]=h*10;
   for(let j=1;j<curve.length;j++){
@@ -199,10 +200,11 @@ function drawDrive(){
   }
   function point(z){
     z=clamp(z,near,limitZ);
-    const s=F/z,i=Math.floor(z),cross=yardAt(position+z).shift-originShift;
+    const s=F/z,i=Math.floor(z),cross=runningOffset(position+z)-originShift;
     return {x:half+(blend(curve[i],curve[i+1],z-i)+cross)*s,y:blend(rows[i],rows[i+1],z-i),s,z}
   }
-  skyline(w,h,F,rows[limitZ],theta);
+  skyline(w,h,F,rows[limitZ],theta+yaw);
+  const frameLife=lifeFrame(position,point);
   const indexAt=z=>sceneIndex(l,(position+z)/OPTICAL);
   let terrainAt=z=>l.points[indexAt(z)].t;
   let remain=(l.len-d)*OPTICAL;
@@ -230,31 +232,39 @@ function drawDrive(){
     if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
     if(trip.neighborhoods[indexAt(z)]&&![2,3,9].includes(t)){
       for(const side of [-1,1]){
-        const road=x+(roadside(m,side)+(side===1?9:-14))*s;
+        const edge=smooth(trip.neighborhoods[idx].level*6);
+        const road=x+(roadside(m,side)+side*(11.5+85*(1-edge))-2.5)*s;
+        ctx.globalAlpha=edge;
         box(road,y,5*s,1,'#777c7b');
         if(m%7<3)box(road+2.42*s,y,.12*s,1,'#ffe4a3');
-        box(road+(side===1?4.8:-1)*s,y,1.2*s,1,'#bfb6a6')
+        box(road+(side===1?4.8:-1.85)*s,y,2.05*s,1,'#bfb6a6');
+        ctx.globalAlpha=1
       }
     }
     if(y<=y0+1)continue;
+    const deck=frameLife.nearGates.find(g=>abs(m-g.m)<4.5);
+    if(deck)box(x-(spacing+1.94)*s,y,(spacing+3.88)*s,1,'#6c7070');
     const offsets=turnout(m);offsets.push(0);
     for(const lateral of offsets){
       const center=x+lateral*s;
       if(center+a<0||center-a>w)continue;
-      ctx.drawImage(gravel,0,screen,640,1,round(center)-a,y,a*2,1);
+      if(deck){
+        box(center-1.23*s,y,s*2.46,1,abs(m-deck.m)%1.5<.088?'#474d50':'#858681');
+        for(const sign of [-1,1])box(center+(sign*.755-.143)*s,y,.286*s,1,'#272e30')
+      }else ctx.drawImage(gravel,0,screen,640,1,round(center)-a,y,a*2,1);
     }
     for(const lateral of offsets){
       const u=center=>center*s+x;
       if(abs(x+lateral*s-half)>half+a)continue;
       const sleeper=m%.67;
-      if(sleeper<.25)box(u(lateral-1.27),y,s*2.54,1,sleeper<.042?'#46413e':'#aaa69c')
+      if(!deck&&sleeper<.25)box(u(lateral-1.27),y,s*2.54,1,sleeper<.042?'#46413e':'#aaa69c')
     }
     for(const lateral of offsets){
       const center=x+lateral*s;
       if(center+a<0||center-a>w)continue;
       for(const side of [-1,1]){
         const u=center+side*s*.755;
-        if(m%.67<.25)box(u-.17*s,y,.34*s,1,'#524739');
+        if(!deck&&m%.67<.25)box(u-.17*s,y,.34*s,1,'#524739');
         box(u-.088*s,y,.176*s+1,1,'#473930');
         box(u-.056*s,y,.113*s+1,1,'#7e6552');
         box(u-.038*s,y,.077*s+1,1,'#b3bab9');
@@ -377,13 +387,15 @@ function drawDrive(){
     const m=j*3,from=m<105,to=abs(z-remain)<105;
     const station=from||to,hood=trip.neighborhoods[indexAt(z)];
     ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
+    const actors=frameLife.actors.get(j);
     if(t!==3&&t!==9){
       const bands=trip.fields[indexAt(z)];
       if(j%5===0){
         backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
       }
-      localDetails(trip.details.get(j),p,point)
+      if(!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,point)
     }
+    if(actors)for(const actor of actors)if(!actor.lane&&actor.type!=='bird'&&actor.type!=='gate')drawStreetActor(actor,position,point);
     if(t===3||t===9){
       let q=point(z+3.05);
       for(let side of [-1,1]){
@@ -399,10 +411,8 @@ function drawDrive(){
         const x=sideP.x;
         if(hood){
           const {id,level}=hood;
-          if(j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
+          if(level>.13&&j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
             cityBlock(sideP,projectSide(point(z+15),off),side,id,j,level);
-          if(!station&&j%9===0&&noise(j*8,side*46,2)>.52)
-            streetCar(sideP,projectSide(point(z+(j%4===0?9:4)),off),side,j);
           if(j%4===0&&!(station&&side===1)){
             const u=x+side*6.7*s;
             box(u,y-4.6*s,.082*s,4.6*s,'#556363');
@@ -430,14 +440,16 @@ function drawDrive(){
         const bi=indexAt(z),bp=l.points[bi],bn=l.points[bi+1]||bp;
         const next=trip.fields[bi+1]||trip.fields[bi];
         const fraction=(z+position-bp.len*OPTICAL)/max(.01,(bn.len-bp.len)*OPTICAL);
-        if(t===0){
-          farmland(sideP,sideQ,side,m,bands);
-          if(j%41===0&&bands[1].t===0&&bands[1].water>3&&noise(Math.floor(m/888)*4,side*17,1)>.71){
-            streetCar(projectSide(sideP,side*7),projectSide(point(z+4),off+side*7),side,j)
-          }
+        if(frameLife.nearGates.some(g=>abs(m-g.m)<6))continue;
+        if(t===0)farmland(sideP,sideQ,side,m,bands,j);
+        const lane=frameLife.rural(m,side);
+        if(lane){
+          countryRoad(sideP,sideQ,side,m,lane);
+          if(actors)for(const actor of actors)if(actor.lane===lane)drawStreetActor(actor,position,point)
         }
         banks(sideP,sideQ,side,bands,side===1?next.right:next.left,sat(fraction),
           sat(fraction+3/max(.01,(bn.len-bp.len)*OPTICAL)),m);
+        if(frameLife.nearGates.some(g=>abs(m-g.m)<31))continue;
         const thick=t===1?4:t===5||t===8?0:t===6||t===0?1:2;
         for(let k=0;k<thick;k++){
           let q=noise(j*17+side*73,k*31+l.a,1);
@@ -460,8 +472,9 @@ function drawDrive(){
           ctx.fillStyle=t===6?'#9daeb4':'#bb864f';ctx.beginPath();ctx.ellipse(u,y,s*.42,s*.26,0,0,7);ctx.fill()
         }
       }
-      if(j%10===0&&!station&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(p,1)
+      if(j%10===0&&!station&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(p,1)
     }
+    if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1
   }
   if(mast[1]&&!tunnel&&mast[1].z<=31){

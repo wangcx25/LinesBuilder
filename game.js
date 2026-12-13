@@ -476,7 +476,7 @@ function generate(){
   if(creating)return;
   creating=true;
   const next=fresh(+$('#kind').value,undefined,+$('#count').value,+$('#difficulty').value);
-  next.music=state?.music??55;next.effects=state?.effects??75;
+  next.scenic=state?.scenic??false;next.music=state?.music??55;next.effects=state?.effects??75;
   next.sound=state?.sound??true;next.rate=state?.rate||20;
   if(state?.seed===next.seed)next.seed=(next.seed+1)>>>0;
   $('#dialogBody').innerHTML='<h2>正在生成地图…</h2><p>计算海拔、河道和城镇位置</p>';
@@ -514,6 +514,7 @@ $('#help').onclick=()=>dialog('站长手册',
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。每次发车随机生成沿线天气。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+
+  '<p><b>沿途观景</b>　驾驶中按 V 或在暂停菜单开启观景。经过道口、桥梁、船只、飞鸟、支线和会车时自动调低行车倍率，随后恢复。进站前仍需按制动距离减速。</p>'+
   '<p><b>运行图</b>　每区间首次牵引开始计时，停站和暂停不计时。晚点每开始一分钟扣 5%，最多 30%。进站超过 24 km/h 另扣 20%。上坡需增加牵引，下坡应提前制动。大站自动转入站台股道。</p>'+
   actions(btn('知道了','close',true)));
 function dismiss(){

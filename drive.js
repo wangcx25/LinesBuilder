@@ -23,7 +23,8 @@ function loadLeg(){
 function pauseDrive(){
   if(!driving||trip.paused)return;
   trip.paused=true;soundscape.update();pressed.clear();cancelAnimationFrame(driveFrameId);
-  dialog('驾驶暂停','<p>'+esc(trip.name)+' · '+label(trip.l)+' · 剩余 '+km(trip.l.len-trip.d)+'</p><p>途中退出会保留已到站区间的票款，未完成的区间不结算。</p>'+mixers()+actions(btn('退出驾驶','leave'),btn('继续驾驶','close',true)))
+  dialog('驾驶暂停','<p>'+esc(trip.name)+' · '+label(trip.l)+' · 剩余 '+km(trip.l.len-trip.d)+'</p><p>途中退出会保留已到站区间的票款，未完成的区间不结算。</p><label class="row"><span>沿途观景 · V<br><small>遇到道口、会车等场景时自动降低倍率</small></span><input id="scenic" type="checkbox" '+(state.scenic?'checked':'')+'></label>'+mixers()+actions(btn('退出驾驶','leave'),btn('继续驾驶','close',true)));
+  $('#scenic').onchange=e=>{state.scenic=e.target.checked;save()}
 }
 function resumeDrive(){
   if(!driving||!trip.paused)return;
@@ -118,25 +119,29 @@ function tick(now){
   if(!driving||trip.paused)return;
   const dt=clamp((now-trip.stamp)/1000,0,.24);trip.stamp=now;trip.clock+=dt;
   const {l,auto}=trip;
+  const rate=viewingRate();
+  $('#pace').textContent=state.scenic?'观景 '+round(rate)+'×':state.rate+'×';
   let power=false,brake=false;
   if(trip.waiting){
     trip.waiting=max(.001,trip.waiting-dt);
     $('#dwell button').textContent=auto?'自动发车 · '+Math.ceil(trip.waiting)+' 秒':'继续发车';
     if(trip.waiting<=.001&&auto){depart();return}
   }else{
-    ({power,brake}=advance(dt*state.rate));
+    ({power,brake}=advance(dt*rate));
     if(trip.d>=l.len-.003||l.len-trip.d<.06&&trip.v<3){
       arrival();if(!driving)return;
       power=brake=false
     }
   }
+  updateLife(dt,rate);
   trip.power=power;trip.brake=brake;
   const {v,elapsed,limit}=trip,remain=max(0,l.len-trip.d),grade=trip.grade(trip.d);
   const stopDist=v*v/(7200*(BRAKE+.035316*grade)),t=l.points[sceneIndex(l,trip.d)];
   const yard=yardAt(trip.d*OPTICAL),platformNo=yard.home.platform;
   let text=trip.waiting?'停站上下客':v<1&&!auto?'按住 ↑ 牵引起步':auto?'自动驾驶':remain<=stopDist+.1&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
   const slope=abs(grade)<.1?'平坡':(grade>0?'上坡 ↑ ':'下坡 ↓ ')+abs(grade).toFixed(1)+'‰';
-  const status=yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t];
+  const gate=trip.life.gates.find(g=>g.m>=trip.d*OPTICAL&&g.m-trip.d*OPTICAL<305);
+  const status=gate?'前方道口':trip.traffic.start.diverge&&trip.d*OPTICAL>145&&trip.d*OPTICAL<585?'支线出站':yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t];
   $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
   const time=$('#trip em');
   time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · 到达 '+trip.traffic.end.platform+' 台';
@@ -167,6 +172,11 @@ const keys={ArrowUp:'up',ArrowDown:'down',w:'up',s:'down'};
 window.addEventListener('keydown',e=>{if(driving&&!trip.paused&&keys[e.key]){e.preventDefault();control(keys[e.key])}});
 window.addEventListener('keyup',e=>pressed.delete(keys[e.key]));
 window.addEventListener('blur',()=>{if(driving)pauseDrive()});
+window.addEventListener('keydown',e=>{
+  if(driving&&!trip.paused&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&e.key.toLowerCase()==='v'){
+    state.scenic=!state.scenic;save();toast(state.scenic?'沿途观景已开启':'已恢复固定倍率')
+  }
+});
 $('#auto').onclick=()=>automatic(!trip.auto);
 $('#horn').onclick=()=>soundscape.cue('horn');
 $('#exit').onclick=pauseDrive;
