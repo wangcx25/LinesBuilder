@@ -1,5 +1,16 @@
 'use strict';
-const W=840,H=460,PX=340,PY=190,MW=W+PX*2,MH=H+PY*2;
+let W,H,PX,PY,MW,MH,extent,legacy;
+function mapSize(count){
+  const k=Math.sqrt(count/20);
+  return {width:round(840*k),height:round(460*k),k}
+}
+function setExtent(count,generation=5){
+  legacy=generation<5;
+  const {width,height,k}=mapSize(legacy?20:count);
+  W=width;H=height;extent=k;
+  PX=round(340*k);PY=round(190*k);MW=W+PX*2;MH=H+PY*2
+}
+setExtent(20);
 const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原','辽阔草原','海岸群岛'];
 const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地','草原','跨海桥'];
 let towns,land,water,world,glints,noiseGrid,elevation,moisture,regionName;
@@ -36,15 +47,15 @@ function drainage(kind,difficulty){
   }
   let reverse=rng()<.5;
   const origin=rand(235,605),drift=(420-origin)*.36+rand(-38,38);
-  const knots=Array.from({length:7},(_,i)=>({x:origin+drift*(i-1)+rand(-69,69),y:-100+i*110}));
+  const knots=Array.from({length:7},(_,i)=>({x:(origin+drift*(i-1)+rand(-69,69))*extent,y:(-100+i*110)*extent}));
   if(reverse)knots.reverse();
   for(let i=1;i<knots.length;i++){
     reach(knots[i-1],knots[i],4+i,5+i);
     if(i===knots.length-1)continue;
     let side=(i%2===0)!==reverse;
-    let junction={x:side?rand(90,185):rand(660,775),y:clamp(knots[i].y+rand(-115,115),40,412)};
+    let junction={x:(side?rand(90,185):rand(660,775))*extent,y:clamp(knots[i].y+rand(-115,115)*extent,40*extent,412*extent)};
     reach(junction,knots[i],2.5,5);
-    reach({x:side?-90:945,y:junction.y+rand(-215,215)},junction,1.6,2.5);
+    reach({x:(side?-90:945)*extent,y:junction.y+rand(-215,215)*extent},junction,1.6,2.5);
     if(i===2||kind===2&&i===4){
       stamp(junction.x,junction.y,rand(15,27)*wet,1.5);
       stamp(junction.x+12,junction.y-12,rand(11,17)*wet,1.3)
@@ -69,15 +80,16 @@ function landscape(kind,difficulty){
     let f=noise(x,y,4),g=noise(x-573,y,14);
     let d=water[i]+(f-.5)*1.65+(g-.5)*min(8,abs(water[i])*.35+1);
     if(kind===6){
-      let u=flip?W-x:x;
+      let u=(flip?W-x:x)/extent;
       const coast=465+(noise(91,y,118)-.5)*125+(noise(x,y,49)-.5)*45;
       let shore=coast-u;
       for(const a of islands){
-        const edge=(1-Math.hypot((u-a.x)/a.rx,(y-a.y)/a.ry))*a.ry;
+        const edge=(1-Math.hypot((u-a.x)/a.rx,(y/extent-a.y)/a.ry))*a.ry;
         shore=max(shore,edge)
       }
       shore+=(g-.5)*14+(f-.5)*5;
       if(u>538&&u<556)shore=min(shore,-min(u-538,556-u));
+      shore*=extent;
       if(shore<0){water[i]=shore;land[i]=9;continue}
       // Inland rivers end at the mainland coast. Island cores stay dry.
       d=u>540?shore:min(d,shore)
@@ -117,12 +129,13 @@ function settlements(count,kind,flip){
   // Farthest-point placement with preference for river terraces and low valleys.
   const candidates=[];
   for(let j=0;j<12500;j++){
-    let x=rand(60,775),y=rand(72,345),i=cell(x,y);
-    if(x<180&&y<107||x>730&&y<144||water[i]<14)continue;
-    candidates.push({x,y,z:elevation[i],d:water[i],spacing:2.4})
+    let x=rand(round(60*extent),round(775*extent)),y=rand(round(72*extent),round(345*extent)),i=cell(x,y);
+    if(x<180*extent&&y<107*extent||x>730*extent&&y<144*extent||water[i]<14)continue;
+    const biome=land[i],harsh=!legacy&&(biome===5||biome===6);
+    candidates.push({x,y,biome,harsh,z:elevation[i],d:water[i],spacing:2.4})
   }
   // Reserve a dry site on an island and a mainland site even in small maps.
-  const island=c=>(flip?W-c.x:c.x)>555;
+  const island=c=>(flip?W-c.x:c.x)>555*extent;
   for(let id=0;id<count;id++){
     let best,score=-Infinity,prev=towns.at(-1);
     for(let c of candidates){
@@ -130,11 +143,14 @@ function settlements(count,kind,flip){
       let value=min(1.34,c.spacing)-min(1,c.z/700)*.38-.002*abs(c.d-22)+rng()*.125;
       if(c.z>770)value-=min(.48,(c.z-770)*.0015);
       if(c.spacing<1)value-=2*(1-c.spacing);
+      // Prefer a habitable valley without forcing every town onto the same bank.
+      if(c.harsh)value-=.62;
       if(kind===6&&id<2&&island(c)===(id===0))value+=10;
       if(value>score){best=c;score=value}
     }
     let {x,y}=best,pop=round(15+Math.pow(rng(),1.7)*164)/10;
-    towns.push({x,y,id,pop,name:names.splice(rand(0,names.length-1),1)[0]+(pop>=9?'市':'镇')});
+    if(best.harsh)pop=round(10+(pop-1.5)*(rng()<.12?9:4.4))/10;
+    towns.push({x,y,id,pop,biome:best.biome,name:names.splice(rand(0,names.length-1),1)[0]+(pop>=9?'市':'镇')});
     for(let v=-18;v<=18;v++)for(let u=-23;u<=23;u++){
       let i=cell(x+u,y+v),f=sat((Math.hypot(u,v*1.34)-9)/14);
       if(water[i]<=0)continue;
@@ -144,7 +160,8 @@ function settlements(count,kind,flip){
     }
   }
 }
-function createWorld(seed,kind=0,count=20,difficulty=1){
+function createWorld(seed,kind=0,count=20,difficulty=1,generation=5){
+  setExtent(count,generation);
   rng=random(seed);noiseGrid=Float32Array.from({length:66000},rng);
   const flip=landscape(kind,difficulty);settlements(count,kind,flip);renderWorld()
 }

@@ -1,21 +1,22 @@
 'use strict';
-const BRAKE=12,pressed=new Set(),rates=[10,20,35,50,1];
+const BRAKE=1.68,pressed=new Set(),rates=[10,20,35,50,1];
 let driveFrameId,trip,lastTrip;
 function beginDrive(plan,name='区间客运'){
   const legs=Array.isArray(plan)?plan:[plan];
   lastTrip={legs,name};driving=true;
   $('#drive').hidden=false;$('#toast').className='';
-  trip={legs,name,index:0,total:lengthOf(legs),completed:0,paid:0,auto:false,late:0,clock:0};
+  trip={legs,name,index:0,total:lengthOf(legs),completed:0,paid:0,auto:false,late:0,fast:0,loss:0,clock:0,reports:[]};
   loadLeg()
 }
 function loadLeg(){
   cancelAnimationFrame(driveFrameId);pressed.clear();
-  Object.assign(trip,{l:trip.legs[trip.index],d:0,v:0,paused:false,waiting:0});
-  $('#trip').innerHTML='<b></b><span></span><small></small><div><i></i></div>';
+  Object.assign(trip,{l:trip.legs[trip.index],d:0,v:0,paused:false,waiting:0,elapsed:0,started:false});
+  $('#trip').innerHTML='<b></b><span></span><small></small><em></em><div><i></i></div>';
   $('#trip b').textContent=trip.name+'　'+(trip.index+1)+' / '+trip.legs.length+'　'+label(trip.l);
   $('#pace').textContent=state.rate+'×';
   automatic(trip.auto);prepareScene();
-  $('#trip small').textContent=trip.weather+' · 始发候车 '+trip.crowdA.length+' 人';
+  trip.limit=scheduled(trip.l);
+  $('#trip small').textContent=trip.weather+' · 候车 '+trip.crowdA.length+' 人';
   trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
 }
 function pauseDrive(){
@@ -32,8 +33,13 @@ function endDrive(){
   cancelAnimationFrame(driveFrameId);driving=false;$('#drive').hidden=true;pressed.clear();stats();setMode(0)
 }
 function arrival(){
-  const l=trip.l,fast=trip.v>24,reward=Math.round(fare(l)*(fast?.8:1));
-  trip.d=l.len;trip.v=0;trip.paid+=reward;trip.completed+=l.len;trip.late+=Number(fast);
+  const l=trip.l,fast=trip.v>24,delay=max(0,Math.ceil(trip.elapsed-trip.limit));
+  const penalty=min(30,Math.ceil(delay/60)*5);
+  const reward=round(fare(l)*(100-penalty-(fast?20:0))/100);
+  const note=(delay?'晚点 '+clockText(delay)+' 扣 '+penalty+'%':'正点')+(fast?' · 进站超速扣 20%':'');
+  trip.loss+=fare(l)-reward;trip.late+=Number(delay>0);trip.fast+=Number(fast);
+  trip.reports.push(row(towns[l.b].name+' · '+note,'+'+money(reward)));
+  trip.d=l.len;trip.v=0;trip.paid+=reward;trip.completed+=l.len;
   const line=existing(l.a,l.b);
   if(line)line.runs=(line.runs||0)+1;
   state.cash+=reward;state.income+=reward;pressed.clear();chime();
@@ -41,11 +47,11 @@ function arrival(){
     trip.waiting=5;save();
     $('#dwell').hidden=false;
     $('#dwell strong').textContent='停靠 '+towns[l.b].name+'站 · +'+money(reward);
-    $('#dwell span').textContent=(fast?'紧急制动，票款扣减 20% · ':'')+'下一站 '+towns[trip.legs[trip.index+1].b].name;
+    $('#dwell span').textContent=note+' · 下一站 '+towns[trip.legs[trip.index+1].b].name;
     return
   }
   state.trips++;save();endDrive();
-  dialog('抵达'+towns[l.b].name+'站','<p>'+esc(trip.name)+' · '+(trip.legs.length+1)+' 站。'+(trip.late?trip.late+' 个区间进站过快，各扣减 20% 票款。':'全程平稳进站。')+'</p>'+row('运行里程',km(trip.total))+row('全程票款','+ '+money(trip.paid))+row('可用资金',money(state.cash))+
+  dialog('抵达'+towns[l.b].name+'站','<p>'+esc(trip.name)+' · '+(trip.legs.length+1)+' 站。'+(trip.loss?'晚点 '+trip.late+' 段，超速 '+trip.fast+' 段。':'全程准时，平稳进站。')+'</p>'+trip.reports.join('')+row('扣款合计',money(trip.loss))+row('运行里程',km(trip.total))+row('全程票款','+ '+money(trip.paid))+row('可用资金',money(state.cash))+
     actions(btn('返回地图','continue'),btn('再开一趟','again',true)),false)
 }
 function depart(){
@@ -70,28 +76,54 @@ function gauge(){
   c.font='bold 15px Arial';c.fillStyle='#b6c6cd';c.fillText('km/h',0,35);
   c.restore()
 }
+function advance(seconds){
+  const {l,auto}=trip;
+  let power=false,brake=false;
+  // Fixed maximum simulation step makes braking and deadlines independent of frame rate.
+  while(seconds>0){
+    const dt=min(.2,seconds);seconds-=dt;
+    const remaining=l.len-trip.d,grade=trip.grade(trip.d);
+    const target=min(106,Math.sqrt(max(0,remaining)*7200*1.16)+2);
+    brake=auto?trip.v>target:pressed.has('down');
+    power=auto?trip.v<target-1:pressed.has('up')&&!brake;
+    trip.started||=power||trip.v>0;
+    if(!trip.started)break;
+    trip.elapsed+=dt;
+    // Gravity along the rail in km/h per second, slope expressed in per mille.
+    const acceleration=(brake?-BRAKE:power?1.18:-.054)-grade*.035316;
+    const old=trip.v;
+    trip.v=clamp(old+dt*acceleration,0,120);
+    trip.d+=(trip.v+old)*.5*dt/3600;
+    if(trip.d>=l.len-.003||remaining<.06&&trip.v<3)break
+  }
+  return {power,brake}
+}
 function tick(now){
   if(!driving||trip.paused)return;
-  let dt=clamp((now-trip.stamp)/1000,0,.15);trip.stamp=now;trip.clock+=dt;
-  let {l,d,v,auto}=trip,remain=l.len-d,ratio=state.rate/3600;
-  let target=min(106,Math.sqrt(max(0,remain)*2*8.8/ratio)+1);
-  let brake=auto?v>target:pressed.has('down'),power=auto?v<target-1:pressed.has('up')&&!brake;
+  const dt=clamp((now-trip.stamp)/1000,0,.24);trip.stamp=now;trip.clock+=dt;
+  const {l,auto}=trip;
+  let power=false,brake=false;
   if(trip.waiting){
-    power=brake=false;trip.waiting=max(.001,trip.waiting-dt);
+    trip.waiting=max(.001,trip.waiting-dt);
     $('#dwell button').textContent=auto?'自动发车 · '+Math.ceil(trip.waiting)+' 秒':'继续发车';
     if(trip.waiting<=.001&&auto){depart();return}
   }else{
-    v=trip.v=clamp(v+dt*(brake?-BRAKE:power?7.4:-.45),0,120);
-    trip.d+=v*dt*ratio;
-    if(trip.d>=l.len-.003||remain<.09&&v<3){
+    ({power,brake}=advance(dt*state.rate));
+    if(trip.d>=l.len-.003||l.len-trip.d<.06&&trip.v<3){
       arrival();if(!driving)return;
-      v=remain=0;power=brake=false
+      power=brake=false
     }
   }
-  remain=max(0,l.len-trip.d);
-  let stopDist=v*v*ratio/(2*BRAKE),t=l.points[sceneIndex(l,trip.d)];
-  let text=trip.waiting?'停站上下客':auto?'自动驾驶':v<1?'按住 ↑ 牵引起步':remain<=stopDist+.19&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
-  $('#signals').innerHTML='<b>'+terrainNames[t.t]+' · '+text+'</b><br>地面海拔 '+t.h+' m　制动距离 '+km(stopDist);
+  const {v,elapsed,limit}=trip,remain=max(0,l.len-trip.d),grade=trip.grade(trip.d);
+  const stopDist=v*v/(7200*(BRAKE+.035316*grade)),t=l.points[sceneIndex(l,trip.d)];
+  const yard=yardAt(trip.d*OPTICAL),platformNo=yard.home.platform;
+  let text=trip.waiting?'停站上下客':v<1&&!auto?'按住 ↑ 牵引起步':auto?'自动驾驶':remain<=stopDist+.1&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
+  const slope=abs(grade)<.1?'平坡':(grade>0?'上坡 ↑ ':'下坡 ↓ ')+abs(grade).toFixed(1)+'‰';
+  const status=yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t];
+  $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
+  const time=$('#trip em');
+  time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · 到达 '+trip.traffic.end.platform+' 台';
+  time.classList.toggle('late',elapsed>limit);
   $('#speed').textContent=round(v);$('#trip span').textContent='距下一站 '+km(remain);
   $('#trip i').style.width=(trip.completed+(trip.waiting?0:trip.d))/trip.total*100+'%';
   $$('[data-key]').forEach(b=>b.classList.toggle('on',b.dataset.key==='up'?power:brake));

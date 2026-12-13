@@ -14,11 +14,11 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.3',unit=.1;
+const saveKey='linesbuilder.web.5',unit=.1;
 function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
-  return {kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
+  return {gen:5,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
 let state=null,persistent=true;
-try{let data=JSON.parse(localStorage.getItem(saveKey));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
+try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
 let audioCtx;
 function tone(hz=530,duration=.08,type='sine',delay=0,vol=.06){
@@ -134,7 +134,7 @@ function stats(){
   position()
 }
 function position(){
-  scale=max(mw/MW,mh/MH,min(mw/W,(mh-68)/417))*zoom;
+  scale=max(mw/MW,mh/MH,min(mw/W,(mh-68)/(417*extent)))*zoom;
   cx=clamp(cx,mw/scale/2-PX,W+PX-mw/scale/2);
   cy=clamp(cy,mh/scale/2-PY,H+PY-mh/scale/2);
   offsetX=mw/2-cx*scale;offsetY=mh/2-cy*scale;
@@ -157,7 +157,7 @@ function resize(){
   if(!world)return;
   mw=map.width=map.clientWidth;mh=map.height=map.clientHeight;position()
 }
-function resetCamera(){zoom=1;cx=420;cy=224;resize()}
+function resetCamera(){zoom=1;cx=W/2;cy=224*extent;resize()}
 function magnify(f,x=mw/2,y=mh/2){
   let old=scale;zoom=clamp(zoom*f,1,3);position();
   cx+=(x-mw/2)*(1/old-1/scale);cy+=(y-mh/2)*(1/old-1/scale);
@@ -325,12 +325,12 @@ function panel(){
   let [a,b]=sel,t=towns[a];
 
   if(!route){
-    info.innerHTML=closeButton+'<h3>'+t.name+'</h3><p>人口 '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米 · '+(has(a)?'已建车站':'尚无车站')+'</p>'+
+    info.innerHTML=closeButton+'<h3>'+t.name+'</h3><p>人口 '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米 · '+(has(a)?(towns[a].pop>=9||tracks.filter(l=>l.a===a||l.b===a).length>=3?'双站台':'单站台'):'尚无车站')+'</p>'+
     (mode===1?(has(a)?actions(btn('从此处勘探','from',true)):row('车站造价',money(stationCost(a)))+actions(btn('建造车站','station',true,stationCost(a)>state.cash))+(stationCost(a)>state.cash?'<p>资金不足</p>':'')):'<p class="note">已选起点，请点击另一座城镇作为终点。</p>');
     return
   }
   if(existing(a,b)){
-    info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>已通车 · 全程 '+km(route.len)+'</p>'+actions(btn('模拟驾驶','go',true));return
+    info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>双线通车 · '+km(route.len)+' · 限时 '+clockText(scheduled(route))+'</p>'+actions(btn('模拟驾驶','go',true));return
   }
   let l=route,n=cost(l)-l.price,total=cost(l),peak=l.points.reduce((z,p)=>max(z,p.h),0);
   let types=l.lengths.map((d,i)=>d>.001?'<span>'+terrainNames[i]+' '+d.toFixed(1)+'</span>':'').join('');
@@ -352,7 +352,7 @@ function panel(){
   ctx=old
 }
 function initialize(){
-  createWorld(state.seed,state.kind,state.count,state.difficulty);
+  createWorld(state.seed,state.kind,state.count,state.difficulty,state.gen??4);
   tracks=state.lines.map(l=>survey(l.a,l.b,l.nodes));
   $('#towns').replaceChildren();
   renderTracks();resetCamera();stats();setMode(0);save()
@@ -386,6 +386,12 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const itinerary=ids=>ids.map(i=>towns[i].name).join(' → ');
 function legsOf(ids){return ids.slice(1).map((n,i)=>oriented(ids[i],n))}
 const lengthOf=legs=>legs.reduce((s,l)=>s+l.len,0);
+// Time budget is in simulated seconds, regardless of the selected playback rate.
+const scheduled=l=>Math.ceil(l.len*45+105);
+function clockText(seconds){
+  const t=Math.ceil(seconds);
+  return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
+}
 function trips(i){
   const list=state.services.map(({ids,name},k)=>
     '<section class="service"><b>'+esc(name)+' · '+ids.length+' 站</b><p>'+itinerary(ids)+'</p>'+
@@ -393,7 +399,7 @@ function trips(i){
   let options=tracks.map((l,k)=>{
     if(i!=null&&l.a!==i&&l.b!==i)return '';
     let rev=l.b===i;
-    return '<div class="row"><span>'+label(rev?{a:l.b,b:l.a}:l)+'<br>'+km(l.len)+' · '+money(fare(l))+'<br><small>热度 '+popularity(l)+'% · 候车 '+passengers(rev?l.b:l.a,l)+' 人</small></span>'+btn('出发','run-'+k+'-'+Number(rev),true)+'</div>'
+    return '<div class="row"><span>'+label(rev?{a:l.b,b:l.a}:l)+'<br>'+km(l.len)+' · '+money(fare(l))+'<br><small>限时 '+clockText(scheduled(l))+' · 热度 '+popularity(l)+'% · 候车 '+passengers(rev?l.b:l.a,l)+' 人</small></span>'+btn('出发','run-'+k+'-'+Number(rev),true)+'</div>'
   });
   dialog('班次与驾驶',actions(btn('＋ 设计多站班次','design',true,!tracks.length))+
     (tracks.length?list+'<h3>单段驾驶</h3>'+options.join(''):'<p>请先建成铁路。至少有两段铁路共用车站时，就能开行跨越三座城镇的班次。</p>'));
@@ -408,7 +414,7 @@ function editor(){
   const chips=available.map(i=>btn(towns[i].name,'append-'+i)).join('');
   dialog('设计班次','<input id="serviceName" aria-label="班次名称" maxlength="20" value="'+esc(draftName)+'">'+
     '<section class="service">'+(draft.length?itinerary(draft):'请选择始发站')+
-    '<p>'+draft.length+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p></section>'+
+    '<p>'+draft.length+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p>'+(legs.length?'<small>各段限时　'+legs.map(l=>clockText(scheduled(l))).join(' / ')+'</small>':'')+'</section>'+
     '<p>'+(draft.length?'点击地图或下方站名添加下一站，可折返':'可直接点地图上的绿色站名，或从下方选择')+'</p><div class="chips">'+chips+'</div>'+
     actions(btn('撤销末站','popstop',false,!draft.length),btn('反转站序','reverse',false,draft.length<2),btn('清空','clearStops'))+
     actions(btn('返回','trips'),btn('保存','store',false,draft.length<2),btn('保存并发车','dispatch',true,draft.length<2))+
@@ -439,7 +445,7 @@ function construct(){
   let won=connected()===towns.length&&!state.won;if(won)state.won=true;
   save();stats();chime();panel();
   dialog(won?'全线贯通！':'线路已通车', '<p>'+label(l)+(won?' 开通了，全部城镇已连为一体！你可以继续运营和扩建。':'')+'</p>'+
-    row('线路长度',km(l.len))+row('工程支出',money(amount))+row('剩余资金',money(state.cash))+row('预计单程收入',money(fare(l)))+
+    row('双线里程',km(l.len))+row('区间限时',clockText(scheduled(l)))+row('工程支出',money(amount))+row('剩余资金',money(state.cash))+row('预计单程收入',money(fare(l)))+
     actions(btn('继续建设','continue'),btn('模拟驾驶','go',true)),false)
 }
 function buildStation(){
@@ -449,21 +455,23 @@ function buildStation(){
 }
 function overview(){
   dialog(regionName,'<p>建设目标 · 将全部 '+towns.length+' 座城镇连成一个铁路网。</p>'+
-    row('地形类型',maps[state.kind]+' · '+difficulties[state.difficulty])+row('地图种子',state.seed)+row('最大连通城镇数',connected()+' / '+towns.length)+row('通车线路',tracks.length+' 条')+row('完成客运',state.trips+' 趟')+row('累计票款',money(state.income))+
+    row('地形类型',maps[state.kind]+' · '+difficulties[state.difficulty])+row('地图范围',km(W*unit)+' × '+km(H*unit))+row('地图种子',state.seed)+row('最大连通城镇数',connected()+' / '+towns.length)+row('通车线路',tracks.length+' 条')+row('完成客运',state.trips+' 趟')+row('累计票款',money(state.income))+
     actions(btn('创建新关卡','new'),btn('返回地图','close',true)))
 }
 let creating=false,starting=!state;
 const difficulties=['舒缓','标准','险峻'];
 function newGame(){
   modal.classList.add('setup');
-  dialog('创建新关卡','<div id="landmark"><span>山河铁道</span><small>LINES BUILDER　/　04</small></div>'+
+  dialog('创建新关卡','<div id="landmark"><span>山河铁道</span><small>LINES BUILDER　/　05</small></div>'+
     '<label class="field">地貌<select id="kind">'+maps.map((n,i)=>'<option value="'+i+'" '+(i===state?.kind?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
     '<label class="field">城镇数量 <output id="amount"></output><input type="range" id="count" min="8" max="30" value="'+(state?.count||20)+'"></label>'+
     '<label class="field">地形难度<select id="difficulty">'+difficulties.map((n,i)=>'<option value="'+i+'" '+(i===(state?.difficulty??1)?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
-    '<p class="note" id="levelHint"></p><p>初始资金 4,200 万。每次开局都会随机生成新地图。'+(starting?'':'确认后将替换本局存档。')+'</p>'+
+    '<p id="mapSize"></p><p class="note" id="levelHint"></p><p>初始资金 4,200 万。每次开局都会随机生成新地图。'+(starting?'':'确认后将替换本局存档。')+'</p>'+
     actions(...(starting?[]:[btn('取消','close')]),btn(starting?'生成地图':'替换存档并开始','generate',true)),!starting);
   let update=()=>{
     $('#amount').textContent=$('#count').value+' 座';
+    const {width,height}=mapSize(+$('#count').value);
+    $('#mapSize').textContent='地图范围　'+km(width*unit)+' × '+km(height*unit);
     $('#levelHint').textContent=['地势较低，河面较窄，适合熟悉建造。','山地与河谷交错，需要比较不同走向。','山岭更高、河面更宽，长隧道与大桥较多。'][+$('#difficulty').value]
   };
   $('#count').oninput=$('#difficulty').onchange=update;update()
@@ -498,6 +506,7 @@ $('#help').onclick=()=>dialog('站长手册',
   '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万。</p>'+
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。每次发车随机生成沿线天气。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
+  '<p><b>运行图</b>　每区间首次牵引开始计时，停站和暂停不计时。晚点每开始一分钟扣 5%，最多 30%。进站超过 24 km/h 另扣 20%。上坡需增加牵引，下坡应提前制动。大站自动转入站台股道。</p>'+
   actions(btn('知道了','close',true)));
 function dismiss(){
   if(starting||creating)return;

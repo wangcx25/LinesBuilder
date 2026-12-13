@@ -320,3 +320,10 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 #trip small{font-size:13px;color:#ffda90;white-space:nowrap}
 @media(max-width:990px){#trip small{font-size:11px}}
 @media(max-width:760px){#trip{max-width:calc(100vw - 95px)}}
+
+#trip em{font:600 14px/1.5 "Microsoft YaHei",sans-serif;color:#d7eeff;white-space:nowrap;font-variant-numeric:tabular-nums}
+#trip em.late{color:#ff9986}
+#mapSize{color:#16645a;font-weight:700;font-size:14px}
+@media(max-width:1060px){#trip{gap:9px;font-size:14px}#trip em{font-size:12px}}
+@media(max-width:760px){#trip{gap:0}#trip em{font-size:11px}#signals{min-width:184px}}
+@media(max-width:390px){#signals{font-size:11px;min-width:156px}}

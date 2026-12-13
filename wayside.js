@@ -78,7 +78,7 @@ function cityBlock(p,q,side,id,j,strength){
 }
 function streetCar(p,q,side,j){
   const bus=j%4===0,tall=bus?2.6:1.38,width=bus?2.25:1.74;
-  const offset=side*9.28,front=p.x+p.s*offset,back=q.x+q.s*offset;
+  const offset=side*11.25,front=p.x+p.s*offset,back=q.x+q.s*offset;
   const s=p.s,y=p.y,edge=front-s*side*width*.5,end=back-q.s*side*width*.5;
   const color=bus?'#3c928d':['#c1c9ce','#b45543','#f3eada','#54697e'][abs(j*side)%4];
   const u=front-s*width*.5;
@@ -159,7 +159,7 @@ function platform(p,q,j,id,people,origin,point){
     box(u,y-4.65*s,s*.06,.64*s,'#263d49');box(u+s*2.93,y-4.65*s,s*.06,.64*s,'#263d49');
     box(u-.1*s,y-4.31*s,3.26*s,1.03*s,'#e9eee7');box(u-.07*s,y-4.28*s,3.2*s,.97*s,'#154664');
     box(u-.07*s,y-3.45*s,3.2*s,.12*s,'#59c4b4');
-    ctx.font='bold '+max(2,s*.52)+'px sans-serif';ctx.fillStyle=white;ctx.fillText(towns[id].name+'站',u+.4*s,y-3.64*s)
+    ctx.font='bold '+max(2,s*.421)+'px sans-serif';ctx.fillStyle=white;ctx.fillText(towns[id].name+' · '+yardAt(j*3).home.platform+'台',u+.14*s,y-3.64*s)
   }
   slab(1.92,8.7,4.68,4.8,'#435461');slab(1.92,1.92,4.68,5.03,'#bcc5c6');
   slab(1.91,1.91,4.72,4.82,'#207372');slab(2.6,2.75,4.66,4.66,'#fff6cf');
