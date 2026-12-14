@@ -16,8 +16,9 @@ function loadLeg(){
   $('#pace').textContent=state.rate+'×';
   automatic(trip.auto);prepareScene();
   trip.limit=scheduled(trip.l);
+  setLocator(trip.index?locMode:(innerWidth<760||innerHeight<510?0:1));
   trip.stopCap=null;trip.power=trip.brake=false;soundscape.update();soundscape.cue('depart');
-  $('#trip small').textContent=trip.weather+' · 候车 '+trip.crowdA.length+' 人';
+  updateWeather(0);
   trip.stamp=performance.now();driveFrameId=requestAnimationFrame(tick)
 }
 function pauseDrive(){
@@ -133,7 +134,7 @@ function tick(now){
       power=brake=false
     }
   }
-  updateLife(dt,rate);
+  updateLife(dt,rate);updateWeather(dt);
   trip.power=power;trip.brake=brake;
   const {v,elapsed,limit}=trip,remain=max(0,l.len-trip.d),grade=trip.grade(trip.d);
   const stopDist=v*v/(7200*(BRAKE+.035316*grade)),t=l.points[sceneIndex(l,trip.d)];
@@ -141,7 +142,7 @@ function tick(now){
   let text=trip.waiting?'停站上下客':v<1&&!auto?'按住 ↑ 牵引起步':auto?'自动驾驶':remain<=stopDist+.1&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
   const slope=abs(grade)<.1?'平坡':(grade>0?'上坡 ↑ ':'下坡 ↓ ')+abs(grade).toFixed(1)+'‰';
   const gate=trip.life.gates.find(g=>g.m>=trip.d*OPTICAL&&g.m-trip.d*OPTICAL<305);
-  const status=gate?'前方道口':trip.traffic.start.diverge&&trip.d*OPTICAL>145&&trip.d*OPTICAL<585?'支线出站':yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t];
+  const status=trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':trip.traffic.start.diverge&&trip.d*OPTICAL>145&&trip.d*OPTICAL<585?'支线出站':yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t]);
   $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
   const time=$('#trip em');
   time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · 到达 '+trip.traffic.end.platform+' 台';
@@ -149,7 +150,7 @@ function tick(now){
   $('#speed').textContent=round(v);$('#trip span').textContent='距下一站 '+km(remain);
   $('#trip i').style.width=(trip.completed+(trip.waiting?0:trip.d))/trip.total*100+'%';
   $$('[data-key]').forEach(b=>b.classList.toggle('on',b.dataset.key==='up'?power:brake));
-  drawDrive();gauge();driveFrameId=requestAnimationFrame(tick)
+  drawDrive();gauge();drawLocator();driveFrameId=requestAnimationFrame(tick)
 }
 function automatic(value){
   trip.auto=value;pressed.clear();$('#auto').classList.toggle('on',value);$('#auto').textContent=value?'切换手动':'自动驾驶'

@@ -34,7 +34,7 @@ function routeLife(l){
   runs(p=>wet(p.t),(a,b)=>{
     for(let m=a+min(210,(b-a)*.55);m<b-45&&m>a+50;m+=1250+r()*1930){
       const sea=l.points[sceneIndex(l,m/OPTICAL)].t===9;
-      boats.push({m,side:r()<.5?1:-1,off:sea?41:25,k:r()*6,kind:sea?2:1})
+      boats.push({m,side:r()<.5?1:-1,off:sea?(68+r()*13):(51+r()*10),k:r()*6,kind:sea?2:1})
     }
   });
   // A road crossing needs dry approaches on both sides of the running lines.
@@ -43,7 +43,7 @@ function routeLife(l){
     if(b-a<310)return;
     const prev=gates.at(-1)?.m??-4200;
     for(let m=max(a+154+r()*min(620,(b-a-310)*.72),prev+5360+r()*4120);m<b-140;m+=6440+r()*6020){
-      if(abs(trip.grade(m/OPTICAL))<19)gates.push({m:round(m/3)*3,k:Math.floor(r()*40)})
+      if(trip.works.height(m)<1.4&&abs(trip.grade(m/OPTICAL))<19)gates.push({m:round(m/3)*3,k:Math.floor(r()*40)})
     }
   });
   runs((p,i)=>open(p.t)&&!hoods[i],(a,b)=>{
@@ -53,8 +53,11 @@ function routeLife(l){
       birds.push({m,k:r()*6,side:r()<.5?1:-1,count:2+Math.floor(r()*5)})
     }
   });
-  for(const [j,items] of trip.details)if(items.some(o=>o.type==='flyover'||o.type==='walk'))highlights.push(j*3);
+  for(const [j,items] of trip.details)if(items.some(o=>o.type==='flyover'||o.type==='walk'||o.type==='plant'))highlights.push(j*3);
   for(const item of [...gates,...boats,...birds])highlights.push(item.m);
+  for(const {a,b,ramp} of trip.works.bridges){
+    highlights.push(a-ramp*.52,a,b,b+ramp*.52)
+  }
   if(trip.traffic.start.diverge)highlights.push(460);
   highlights.sort((a,b)=>a-b);
   return {gates,boats,birds,roads,highlights,time:0,lastSound:-10}
@@ -142,6 +145,7 @@ function lifeFrame(position,point){
       if([2,3,9].includes(t)||nearGates.some(g=>abs(m-g.m)<13))continue;
       const hood=trip.neighborhoods[i],lane=rural(m,side);
       if(!hood&&(!lane||walk||seed<.66))continue;
+      if(lane&&(m<lane.start+12||m>lane.end-12))continue;
       if(hood&&walk&&seed>.27+.39*hood.level)continue;
       const yard=yardAt(m);
       if(yard.home.branches.length&&yard.distance>145&&yard.distance<755)continue;
@@ -151,9 +155,9 @@ function lifeFrame(position,point){
   return {actors,rural,nearGates}
 }
 function countryRoad(p,q,side,m,lane){
-  const a=localRoad(lane,m),b=localRoad(lane,m+3);
+  const a=localRoad(lane,m);
   if(!a.alpha)return;
-  const ax=p.x+side*a.x*p.s,bx=q.x+side*b.x*q.s;
+  const ax=p.x+roadAxis(m,side,lane)*p.s,bx=q.x+roadAxis(m+3,side,lane)*q.s;
   if(min(ax,bx)>view.width+4*p.s||max(ax,bx)<-4*p.s)return;
   const prev=ctx.globalAlpha;
   ctx.globalAlpha*=a.alpha;

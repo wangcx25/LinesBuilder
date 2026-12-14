@@ -97,7 +97,13 @@ function resident(p,k,dir,working=false){
 function roadSign(p,h,side){
   const {x,y,s}=p;
   const town=towns[trip.neighborhoods[sceneIndex(trip.l,trip.d+p.z/OPTICAL)]?.id??trip.l.b];
-  const name=town.name.replace(/[市镇]$/,'');
+  const short=t=>t.name.replace(/[市镇]$/,'');
+  const name=short(town),marker=round((trip.d*OPTICAL+p.z)/3);
+  const route=(Math.imul(marker,31)+town.id*13+state.seed)>>>0;
+  const nearby=towns.filter(t=>t!==town).sort((a,b)=>Math.hypot(a.x-town.x,a.y-town.y)-Math.hypot(b.x-town.x,b.y-town.y));
+  const local=[['人民路','Renmin Rd'],['发展大道','Fazhan Ave'],['三环线','3rd Ring Rd'],['滨河路','Binhe Rd'],['市中心','City Center'],['工业大道','Gongye Ave']];
+  const names=[...local,[name+'站','Railway Station'],[name+'机场','Airport'],['国道 G70',short(nearby[0])+'  ·  '+short(nearby[1])],[name+'南','South Exit']];
+  const through=names[[0,1,2,3,4,8,8][route%7]],exit=names[5+(route>>>5)%5];
   ctx.save();ctx.translate(x-2.3*s,y-(h+.24)*s);ctx.scale(s,s);
   ctx.fillStyle='#344951';ctx.fillRect(-8.2,-.26,16.4,.29);
   for(const a of [-5.4,-1.5,1.5,5.4])ctx.fillRect(a,-.14,.16,.65);
@@ -108,8 +114,11 @@ function roadSign(p,h,side){
   for(const dir of [-1,1]){
     const turn=dir===side,u=dir*3.67;
     ctx.fillStyle='#fcfff2';ctx.font='bold .92px "Microsoft YaHei",sans-serif';
-    ctx.fillText(turn?name+'站':'市中心',u,-1.87,4.52);
-    ctx.font='bold .48px Arial';ctx.fillText(turn?'Railway Station':'City Center',u,-.83);
+    const [title,sub]=turn&&exit!==through?exit:through===exit&&turn?names[6]:through;
+    if(title==='国道 G70'){ctx.fillStyle='#a5281f';ctx.fillRect(u-2.22,-2.52,4.44,1.22);ctx.fillStyle='#fff'}
+    ctx.fillText(title,u,-1.87,4.28);
+    ctx.font=/[一-龥]/.test(sub)?'bold .68px sans-serif':'bold .49px Arial';
+    ctx.fillText(sub,u,-.77,4.5);
     ctx.save();ctx.translate(u+dir*2.66,-1.49);ctx.rotate(turn?dir*.78:0);
     shape([-.15,.84,-.15,-.21,-.5,-.21,0,-.94,.5,-.21,.15,-.21,.15,.84],'#fffef0');
     ctx.restore()
@@ -174,8 +183,7 @@ function drawStreetActor(actor,position,point){
   if(type==='boat'){vessel(p,actor.boat);return}
   function at(distance){
     const a=position+distance;
-    const hood=trip.neighborhoods[sceneIndex(trip.l,a/OPTICAL)];
-    const center=lane?side*localRoad(lane,a).x:roadside(a,side)+side*(11.5+85*(1-smooth((hood?.level??0)*6)));
+    const center=roadAxis(a,side,lane);
     const off=type==='pedestrian'?side*3.34:dir*(lane?1.53:1.18);
     return projectSide(point(distance),center+off)
   }

@@ -28,6 +28,12 @@
   <canvas id="view"></canvas>
   <div id="cabframe"></div><div id="trip" class="paper"></div>
   <button id="exit" class="paper">暂停</button>
+  <button id="showMap" hidden title="实时地图 · L">地图</button>
+  <section id="locator" aria-label="列车实时位置">
+    <div><strong id="locTitle">实时位置</strong><button id="locMode" title="切换视图 · L">全程 ↗</button><button id="hideMap" aria-label="收起地图">−</button></div>
+    <canvas id="locMap" title="点击切换跟随与全程视图"></canvas>
+    <div><span id="locReadout"></span><span class="locKey"><span>已行</span>　前方</span></div>
+  </section>
   <section id="dash">
     <canvas id="dial" width="300" height="236"></canvas><div class="speed"><strong id="speed"></strong> km/h</div>
     <div id="signals"></div>
@@ -46,7 +52,9 @@
 <script src="districts.js"></script>
 <script src="streets.js"></script>
 <script src="life.js"></script>
+<script src="infrastructure.js"></script>
 <script src="scene.js"></script>
+<script src="cabmap.js"></script>
 <script src="drive.js"></script>
 </body>
 </html>

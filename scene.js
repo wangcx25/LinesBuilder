@@ -134,9 +134,9 @@ function prepareScene(){
     scenery.houses=Array.from({length:16},(_,i)=>facade(i));scenery.atlas=districtAtlas();scenery.seed=state.seed
   }
   let l=trip.l;
-  trip.weather=forecast(l);
+  enterWeather();
   trip.traffic=timetable(l);
-  trip.grade=gradeProfile(l);
+  trip.works=structures(l,gradeProfile(l));trip.grade=trip.works.grade;
   trip.fields=surroundings(l);
   trip.crowdA=crowd(l.a,l);trip.crowdB=crowd(l.b,l);
   // Also render towns passed without a scheduled stop.
@@ -149,7 +149,9 @@ function prepareScene(){
     return nearest?{id:nearest.id,level}:null
   });
   trip.details=districtPlan(l);
+  trip.plants=industrialSites(l);
   trip.life=routeLife(l);
+  for(const g of trip.life.gates)trip.works.flatten(g.m-12,g.m+12,102);
   // Track structures use the exact same sampled chainage as the survey.
   trip.spans=[];
   for(let p of l.points){
@@ -190,18 +192,25 @@ function drawDrive(){
   // Station turnout and roadbed are evaluated at world distances, independent of frame rate.
   const originShift=runningOffset(position);
   const yaw=(runningOffset(position+2)-originShift)/2;
-  const rows=new Float32Array(limitZ+3);
+  const rows=new Float32Array(limitZ+3),groundRows=new Float32Array(limitZ+3);
+  groundRows[0]=h*30;
   rows[0]=h*10;
   for(let j=1;j<curve.length;j++){
     curve[j]=curve[j-1]+clamp(angle(position+j)-theta,-.38,.38)*.62-yaw;
     rise[j]=rise[j-1]+trip.grade(d+j/OPTICAL)*.00175;
     // Inverse perspective for the scanline ground. Clamp distant crests to prevent folding.
-    rows[j]=min(rows[j-1]-.001,horizon+(eye-rise[j])*F/j)
+    rows[j]=min(rows[j-1]-.001,horizon+(eye-rise[j])*F/j);
+    groundRows[j]=min(groundRows[j-1]-.001,rows[j]+trip.works.height(position+j)*F/j)
   }
   function point(z){
     z=clamp(z,near,limitZ);
     const s=F/z,i=Math.floor(z),cross=runningOffset(position+z)-originShift;
     return {x:half+(blend(curve[i],curve[i+1],z-i)+cross)*s,y:blend(rows[i],rows[i+1],z-i),s,z}
+  }
+  function groundPoint(z){
+    const p=point(z),i=Math.floor(p.z);
+    p.y=blend(groundRows[i],groundRows[i+1],p.z-i);
+    return p
   }
   skyline(w,h,F,rows[limitZ],theta+yaw);
   const frameLife=lifeFrame(position,point);
@@ -210,38 +219,50 @@ function drawDrive(){
   let remain=(l.len-d)*OPTICAL;
   const gravel=scenery.gravel,grass=scenery.grass;
   const tunnel=terrainAt(0)===2;
-  let y0=Math.floor(rows[limitZ]),zi=limitZ;
+  let y0=Math.floor(rows[limitZ]),zi=limitZ,gi=limitZ;
   for(let y=y0;y<h;y++){
     while(zi>1&&rows[zi-1]<y)zi--;
     const z=zi-sat((y-rows[zi])/(rows[zi-1]-rows[zi])),{s,x}=point(z),m=z+position;
-    const idx=indexAt(z),t=l.points[idx].t,field=trip.fields[idx],next=trip.fields[idx+1]||field;
-    const f=sat((m/OPTICAL-l.points[idx].len)/max(.00001,(l.points[idx+1]?.len??l.len)-l.points[idx].len));
+    while(gi>1&&groundRows[gi-1]<y)gi--;
+    const gz=gi-sat((y-groundRows[gi])/(groundRows[gi-1]-groundRows[gi]));
+    const gp=point(gz),gm=position+gz,idx=indexAt(gz),surfaceType=l.points[idx].t;
+    const field=trip.fields[idx],next=trip.fields[idx+1]||field,t=terrainAt(z);
+    const f=sat((gm/OPTICAL-l.points[idx].len)/max(.00001,(l.points[idx+1]?.len??l.len)-l.points[idx].len));
     const a=round(s*1.78)+1,screen=Math.floor(m*12.5)%256;
-    box(0,y,w,1,t===2||t===3||t===9?'rgb('+landRGB[t].join(' ')+')':mixLand(field.color,next.color,f));
+    const waterSurface=surfaceType===3||surfaceType===9;
+    box(0,y,w,1,waterSurface||surfaceType===2?'rgb('+landRGB[surfaceType].join(' ')+')':mixLand(field.color,next.color,f));
     let visible=sat((y-y0)/35),span=round(640/(1+s*.009));
-    if(t!==2&&t!==3&&t!==9){
+    if(surfaceType!==2&&!waterSurface){
       ctx.globalAlpha=.32*visible;
       ctx.drawImage(grass,round((640-span)*.5),screen,span,1,0,y,w,1);
       ctx.globalAlpha=1
     }
-    if(t===3||t===9){
-      ctx.globalAlpha=.12+noise(m,11,.6)*.28;
+    if(waterSurface){
+      const wave=noise(gm,11,1.1);
+      ctx.globalAlpha=.08+wave*.18;
       ctx.drawImage(gravel,0,screen,640,1,0,y,w,1);ctx.globalAlpha=1;
-      box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670')
+      box(gp.x-12*gp.s,y,12.5*gp.s,1,'#12394c54');
+      if(wave>.68&&screen%5===0)box(w*noise(gm,screen,2),y,min(86,1.22*gp.s),1,'#cff8f2aa')
     }
-    if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
-    if(trip.neighborhoods[indexAt(z)]&&![2,3,9].includes(t)){
+    if(trip.neighborhoods[idx]&&!waterSurface&&surfaceType!==2){
       for(const side of [-1,1]){
-        const edge=smooth(trip.neighborhoods[idx].level*6);
-        const road=x+(roadside(m,side)+side*(11.5+85*(1-edge))-2.5)*s;
-        ctx.globalAlpha=edge;
-        box(road,y,5*s,1,'#777c7b');
-        if(m%7<3)box(road+2.42*s,y,.12*s,1,'#ffe4a3');
-        box(road+(side===1?4.8:-1.85)*s,y,2.05*s,1,'#bfb6a6');
+        const road=gp.x+(roadAxis(gm,side,null)-2.5)*gp.s;
+        ctx.globalAlpha=smooth(trip.neighborhoods[idx].level*6);
+        box(road,y,5*gp.s,1,'#777c7b');
+        if(gm%7<3)box(road+2.42*gp.s,y,.12*gp.s,1,'#ffe4a3');
+        box(road+(side===1?4.8:-1.85)*gp.s,y,2.05*gp.s,1,'#bfb6a6');
         ctx.globalAlpha=1
       }
     }
+    if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
+    else if(t===3||t===9)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
+    else embankment(x,y,s,m,trip.works.height(m),gravel);
     if(y<=y0+1)continue;
+    if(t!==2&&s>1.4){
+      ctx.globalAlpha=.45;
+      ctx.drawImage(gravel,144,screen,240,1,x-(spacing-1.7)*s,y,(spacing-3.4)*s,1);
+      ctx.globalAlpha=1
+    }
     const deck=frameLife.nearGates.find(g=>abs(m-g.m)<4.5);
     if(deck)box(x-(spacing+1.94)*s,y,(spacing+3.88)*s,1,'#6c7070');
     const offsets=turnout(m);offsets.push(0);
@@ -379,40 +400,52 @@ function drawDrive(){
     }
     mast[side]=p
   }
+  // Lower scenery can project into the deck footprint when the cab is high.
+  // Clip it against the actual projected edges, including bends and crests.
+  const outsideRail=new Path2D();
+  outsideRail.rect(0,0,w,h);
+  const rim=[];
+  for(let z=1;z<=limitZ;z+=max(1,Math.floor(z/25))){
+    const p=point(z),edge=[3,9].includes(terrainAt(z))?2.81:1.89;
+    rim.push([p.x-(spacing+edge)*p.s,p.y,p.x+edge*p.s])
+  }
+  outsideRail.moveTo(rim[0][0],rim[0][1]);
+  for(const [left,y] of rim)outsideRail.lineTo(left,y);
+  for(const [,y,right] of rim.reverse())outsideRail.lineTo(right,y);
+  outsideRail.closePath();
   for(let j=Math.floor((position+limitZ)/3);j*3>position+near;j--){
     let z=j*3-position;
     while(portals<spans.length&&z<spans[portals].a-position){ctx.globalAlpha=1;bore(spans[portals++]);mast[1]=null}
     let t=terrainAt(z);if(t===2)continue;
-    let p=point(z),{x,y,s}=p;
+    const rail=point(z);
+    let p=groundPoint(z),{x,y,s}=p;
     const m=j*3,from=m<105,to=abs(z-remain)<105;
     const station=from||to,hood=trip.neighborhoods[indexAt(z)];
     ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
     const actors=frameLife.actors.get(j);
+    const overWater=t===3||t===9;
+    const clipped=(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
+    if(clipped){ctx.save();ctx.clip(outsideRail,'evenodd')}
     if(t!==3&&t!==9){
       const bands=trip.fields[indexAt(z)];
       if(j%5===0){
         backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
       }
-      if(!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,point)
+      if(!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
     }
-    if(actors)for(const actor of actors)if(!actor.lane&&actor.type!=='bird'&&actor.type!=='gate')drawStreetActor(actor,position,point);
+    if(actors)for(const actor of actors)if(!actor.lane&&actor.type!=='bird'&&actor.type!=='gate')drawStreetActor(actor,position,groundPoint);
     if(t===3||t===9){
-      let q=point(z+3.05);
-      for(let side of [-1,1]){
-        const off=side===1?2.46:-spacing-2.46;
-        let ax=x+s*off,bx=q.x+q.s*off;
-        box(ax-.048*s,y-s*1.25,.096*s,s*1.3,'#644738');
-        for(let j=0;j<3;j++)shape([ax,y-s*(.45+j*.39),bx,q.y-q.s*(.45+j*.39)],j===2?'#cf9a42':'#995c39',true,max(1,s*.064))
-      }
+      if(clipped)ctx.restore();
+      bridgeFurniture(rail,point(z+3.05),m,j);
     }else{
       for(let side of [-1,1]){
         const off=roadside(m,side);
-        const sideP=projectSide(p,off),sideQ=projectSide(point(z+3.04),roadside(m+3.04,side));
+        const sideP=projectSide(p,off),sideQ=projectSide(groundPoint(z+3.04),roadside(m+3.04,side));
         const x=sideP.x;
         if(hood){
           const {id,level}=hood;
-          if(level>.13&&j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
-            cityBlock(sideP,projectSide(point(z+15),off),side,id,j,level);
+          if(level>.13&&!trip.plants.some(a=>a.side===side&&abs(a.m-m)<93)&&j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
+            cityBlock(sideP,projectSide(groundPoint(z+15),off),side,id,j,level);
           if(j%4===0&&!(station&&side===1)){
             const u=x+side*6.7*s;
             box(u,y-4.6*s,.082*s,4.6*s,'#556363');
@@ -444,8 +477,8 @@ function drawDrive(){
         if(t===0)farmland(sideP,sideQ,side,m,bands,j);
         const lane=frameLife.rural(m,side);
         if(lane){
-          countryRoad(sideP,sideQ,side,m,lane);
-          if(actors)for(const actor of actors)if(actor.lane===lane)drawStreetActor(actor,position,point)
+          countryRoad(p,groundPoint(z+3),side,m,lane);
+          if(actors)for(const actor of actors)if(actor.lane===lane)drawStreetActor(actor,position,groundPoint);
         }
         banks(sideP,sideQ,side,bands,side===1?next.right:next.left,sat(fraction),
           sat(fraction+3/max(.01,(bn.len-bp.len)*OPTICAL)),m);
@@ -472,7 +505,8 @@ function drawDrive(){
           ctx.fillStyle=t===6?'#9daeb4':'#bb864f';ctx.beginPath();ctx.ellipse(u,y,s*.42,s*.26,0,0,7);ctx.fill()
         }
       }
-      if(j%10===0&&!station&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(p,1)
+      if(clipped)ctx.restore();
+      if(j%10===0&&!station&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
     }
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1
@@ -495,8 +529,8 @@ function drawDrive(){
     shape([0,0,.05*w,0,.01*w,h,0,h],'#37464d');
     shape([.062*w,0,.024*w,h],'#96a4a1',true,2);
     let base=h-$('#dash').offsetHeight*w/view.clientWidth;
-    if(trip.weather==='雨'){
-      ctx.translate(.205*w,base);ctx.rotate((.5-.5*Math.cos(trip.clock*4))*1.16);ctx.translate(-.205*w,-base)
+    if(weatherLevel('雨')>.001){
+      ctx.translate(.205*w,base);ctx.rotate((.5-.5*Math.cos(trip.clock*4))*1.16*smooth(weatherLevel('雨')*1.35));ctx.translate(-.205*w,-base)
     }
     shape([.205*w,base,.119*w,base-.098*h,.096*w,base-.31*h],'#172125',true,5);
     shape([.119*w,base-.1*h,.079*w,base-.49*h],'#19272c',true,7);

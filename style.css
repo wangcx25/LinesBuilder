@@ -334,3 +334,28 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 @media(max-width:1060px){#trip{gap:9px;font-size:14px}#trip em{font-size:12px}}
 @media(max-width:760px){#trip{gap:0}#trip em{font-size:11px}#signals{min-width:184px}}
 @media(max-width:390px){#signals{font-size:11px;min-width:156px}}
+
+#locator,#showMap{position:absolute;right:var(--pad);top:calc(var(--pad) + 56px);background:#102630f0;color:#fff;border:1px solid #cce6e76b;border-radius:11px;box-shadow:0 4px 16px #10253740;overflow:hidden}
+#showMap{padding:8px 14px}
+#showMap[hidden]{display:none}
+#locator{width:clamp(226px,19vw,306px);z-index:1}
+#locator.moved{position:fixed;right:auto}
+#locator>div{display:flex;align-items:center;padding:0 10px;gap:7px;font:600 12px/1.2 "Microsoft YaHei",sans-serif}
+#locTitle{flex:1;cursor:grab;touch-action:none;padding:9px 0;font-size:13px}
+#locTitle:before{content:"⠿";opacity:.55;margin-right:7px}
+#locator button{color:#a4e6dc;font-size:12px;height:29px;padding:0 3px}
+#locator #hideMap{color:white;font-size:19px}
+#locMap{image-rendering:auto;display:block;width:100%;height:clamp(111px,15vh,165px);cursor:pointer}
+#locator>div:last-child{height:28px;justify-content:space-between;white-space:nowrap;font-size:11px}
+.locKey{color:#ffca54}
+.locKey span{color:#65ecd5}
+#locator.overview{width:min(660px,90vw,102vh)}
+#locator.overview #locMap{height:min(390px,48vh,53vw)}
+@media(max-width:760px),(max-height:510px){
+ #locator{top:calc(var(--pad) + 104px);width:213px}
+ #locator>div{padding:0 7px}
+ #locMap{height:min(112px,24vh)}
+ #locator.overview{top:calc(var(--pad) + 104px)}
+}
+@media(max-height:510px){#locator,#locator.overview{top:calc(var(--pad) + 50px);right:var(--pad)}
+ #locator.overview #locMap{height:38vh}}

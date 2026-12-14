@@ -114,7 +114,7 @@ const soundscape=(()=>{
     glide(roll.gain,Math.sqrt(k)*(tunnel?.56:bridge?.44:.31));
     glide(air.gain,k*(tunnel?.19:.114));
     glide(brakes.gain,trip.brake&&v>2?.089:0);
-    glide(rain.gain,!tunnel&&trip.weather==='雨'?.043:0);
+    glide(rain.gain,tunnel?0:.043*weatherLevel('雨'));
     if(v<2)nextJoint=now+.06;
     else{
       nextJoint=clamp(nextJoint,now,now+max(.31,31/v));

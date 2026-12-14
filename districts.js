@@ -264,7 +264,8 @@ function localDetails(items,p,point){
   if(!items)return;
   for(const o of items){
     const {side,type,k}=o,x=p.x+o.x*side*p.s;
-    if(type==='flyover'||type==='walk')crossing(p,point,type==='walk',side);
+    if(type==='plant')industrialPark(p,point,o.site);
+    else if(type==='flyover'||type==='walk')crossing(p,point,type==='walk',side);
     else if(type==='herd')livestock(x,p.y,p.s,k);
     else if(type==='mill')turbine(x,p.y,p.s,k);
     else if(type==='village')cottage(p,point(p.z+9),side,o.x,k);

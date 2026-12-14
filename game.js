@@ -512,8 +512,9 @@ $('#help').onclick=()=>dialog('站长手册',
   '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。拖动黄线添加任意多个途经点，拖动圆点修改走向，点击圆点删除。收起报价并拖动空白地图可调整视野，可以避开昂贵的山地和河流。</p>'+
   '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万。</p>'+
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
-  '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。每次发车随机生成沿线天气。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
+  '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。天气根据沿途地形逐渐变化，换区间时延续。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+
+  '<p><b>实时地图</b>　驾驶中按 L 切换跟随、全程和收起。地图朝北，箭头指向列车前进方向。拖动标题移动地图，双击标题复位。</p>'+
   '<p><b>沿途观景</b>　驾驶中按 V 或在暂停菜单开启观景。经过道口、桥梁、船只、飞鸟、支线和会车时自动调低行车倍率，随后恢复。进站前仍需按制动距离减速。</p>'+
   '<p><b>运行图</b>　每区间首次牵引开始计时，停站和暂停不计时。晚点每开始一分钟扣 5%，最多 30%。进站超过 24 km/h 另扣 20%。上坡需增加牵引，下坡应提前制动。大站自动转入站台股道。</p>'+
   actions(btn('知道了','close',true)));
@@ -584,10 +585,10 @@ function fitWindow(el){
   let r=el.getBoundingClientRect();moveWindow(el,r.left,r.top)
 }
 let moving;
-const handles='dialog h2,#info h3,#avatar,#trip,#dwell strong';
+const handles='dialog h2,#info h3,#avatar,#trip,#dwell strong,#locTitle';
 document.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary||!e.target.closest(handles))return;
-  const el=e.target.closest('dialog,#info,#trip,#dwell'),r=el.getBoundingClientRect();
+  const el=e.target.closest('dialog,#info,#trip,#dwell,#locator'),r=el.getBoundingClientRect();
   moving={el,id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top};
   e.target.setPointerCapture(e.pointerId)
 });
@@ -596,7 +597,7 @@ document.addEventListener('pointermove',e=>{
 });
 document.addEventListener('lostpointercapture',e=>{if(moving?.id===e.pointerId)moving=null});
 document.addEventListener('dblclick',e=>{
-  if(e.target.closest(handles))resetWindow(e.target.closest('dialog,#info,#trip,#dwell'))
+  if(e.target.closest(handles))resetWindow(e.target.closest('dialog,#info,#trip,#dwell,#locator'))
 });
 const bounds=new ResizeObserver(entries=>entries.forEach(({target})=>fitWindow(target)));
 for(let el of [modal,info,$('#trip')])bounds.observe(el);
