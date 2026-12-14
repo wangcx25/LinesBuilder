@@ -1,5 +1,23 @@
 'use strict';
 const spacing=4.6;
+// Station capacity follows the number of distinct destinations, even at a small town.
+function stationSize(id){
+  const degree=new Set(tracks.filter(t=>t.a===id||t.b===id).map(t=>t.a===id?t.b:t.a)).size;
+  const count=degree>=6?4:degree>=4?3:degree>=2?2:1;
+  return {degree,count,extent:[0,81,108,135,156][count]}
+}
+function connection(l,back){
+  const a=back?l:trip.legs[trip.index-1],b=back?trip.legs[trip.index+1]:l;
+  if(!a||!b)return null;
+  const delta=direction(b,0)-direction(a,a.len);
+  const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+  const reverse=a.a===b.b||abs(turn)>Math.PI*.81;
+  if(!reverse&&abs(turn)<Math.PI*.28)return null;
+  // For a reversal the driver changes cabs while stationary. The crossover
+  // leads out of the platform loop and does not require a U-turn at speed.
+  const side=reverse?(back?-1:1):Math.sign(turn);
+  return {turn,reverse,side,offset:reverse?14:10+abs(turn)*6}
+}
 function junction(l,id){
   const home=towns[id],back=id===l.b;
   const incoming=direction(l,back?l.len:0)+(back?Math.PI:0);
@@ -27,12 +45,30 @@ function junction(l,id){
       diverge={side:-main.side,offset:clamp(main.angle*25,14,39),main}
     }
   }
-  const large=home.pop>=9||branches.length>=2;
-  // Each direction has an outer platform loop at a large station.
-  const parked=large&&(home.pop>=12||branches.length>0||Math.random()<.45);
-  let platform=large&&l.a<l.b?2:1;
+  const size=stationSize(id),large=size.count>1;
+  const link=large?connection(l,back):null;
+  const parked=large&&Math.random()<.48+.09*size.count;
+  let platform=1+(l.a*3+l.b)%size.count;
   if(!back&&trip.index&&trip.traffic?.end.id===id)platform=trip.traffic.end.platform;
-  return {id,large,parked,platform,diverge,branches:branches.sort((a,b)=>a.angle-b.angle)}
+  // Use a pair of approach tracks on each side at most. Other routes share the lead.
+  const n=[0,0],leads=[];
+  const ordered=branches.sort((a,b)=>a.angle-b.angle);
+  let reach=min(660,l.len*OPTICAL*.41);
+  for(const p of l.points)if([2,3,9].includes(p.t))
+    reach=min(reach,(back?l.len-p.len:p.len)*OPTICAL-(back?180:30));
+  const portal=3*Math.floor(reach/3);
+  if(portal>size.extent+260)for(const b of ordered){
+    const i=b.side>0?1:0;
+    if(n[i]===2)continue;
+    const rank=n[i]++,offset=7.8+rank*6.4+min(b.angle,2)*.94;
+    const start=size.extent+48-rank*30;
+    const split=min(224,(portal-start)*.62);
+    const ready=start+split*.82,room=portal-ready-90;
+    const roll=Math.random(),service=room>8&&roll<.69;
+    const moving=service&&room>50&&roll<.4;
+    leads.push({...b,rank,start,split,offset,ready,room,service,moving,portal})
+  }
+  return {id,...size,large,parked,platform,link,diverge,branches,leads}
 }
 function timetable(l){
   const start=junction(l,l.a),end=junction(l,l.b),total=l.len*OPTICAL;
@@ -47,50 +83,60 @@ function timetable(l){
 function yardAt(m){
   const {start,end,total}=trip.traffic;
   const home=m<total*.5?start:end;
-  const distance=home===start?m:abs(total-m);
-  return {home,distance,shift:home.large?spacing*(1-smooth((distance-120)/238)):0}
+  const distance=home===start?max(0,m):max(0,total-m);
+  const f=home.large?1-smooth((distance-home.extent-12)/244):0;
+  return {home,distance,shift:spacing*f}
 }
 function runningOffset(m){
-  const branch=trip.traffic.start.diverge;
-  const bend=branch?branch.side*branch.offset*smooth((m-200)/385):0;
-  return yardAt(m).shift+bend
+  const {start,end,total}=trip.traffic;
+  const bend=(home,distance)=>{
+    const b=home.link||home.diverge;
+    return b?-b.side*b.offset*(1-smooth((distance-home.extent-20)/465)):0
+  };
+  return yardAt(m).shift+bend(start,m)+bend(end,total-m)
+}
+const platformPitch=10.8;
+function outerLoop(home,shift){
+  return -spacing-2*shift-max(0,home.count-2)*platformPitch*shift/spacing
+}
+function leadAxis(lead,m){
+  const {home,shift,distance}=yardAt(m);
+  const f=smooth((distance-lead.start)/lead.split);
+  const lateral=lead.offset*f+7*smooth((distance-lead.portal+167)/167);
+  return (lead.side<0?outerLoop(home,shift):0)+lead.side*lateral
 }
 function turnout(m){
   const {home,distance,shift}=yardAt(m);
   const offsets=[-spacing-shift];
-  if(shift>.03)offsets.push(-shift,-spacing-2*shift);
-  if(distance>143&&distance<570){
-    const n=[0,0];
-    for(const branch of home.branches){
-      const side=branch.side,i=side>0?1:0;
-      if(n[i]>=2)continue;
-      const factor=smooth((distance-143-35*n[i])/410);
-      if(home.diverge?.main===branch){
-        const lead=distance>200?smooth((distance-200)/385):0;
-        const outside=side<0?-spacing-2*shift:0;
-        if(lead>.004)offsets.push(outside+side*lead*home.diverge.offset);
-        n[i]++;continue
-      }
-      const extra=(32+branch.angle*21+24*n[i]++)*factor;
-      if(extra>.1)offsets.push((side<0?-spacing-2*shift:0)+side*extra)
-    }
+  if(shift>.03){
+    offsets.push(-shift);
+    for(let i=0;i<home.count-1;i++)offsets.push(-spacing-2*shift-i*platformPitch*shift/spacing)
   }
+  if(home.link&&distance>home.extent+32&&distance<home.extent+252){
+    const f=smooth((distance-home.extent-32)/220);
+    offsets.push((-spacing-shift)*f)
+  }
+  for(const lead of home.leads)
+    if(distance>lead.start&&distance<lead.portal+3)offsets.push(leadAxis(lead,m));
   return offsets
 }
-// Keep streets, poles and fences clear of approach tracks.
+// Reserve a continuous right of way including the full width of each platform.
+// The street stays outside this envelope even beside a reversing crossover.
 function roadside(m,side){
   const {distance,home,shift}=yardAt(m);
-  let offset=side<0?-spacing-2*shift:0;
-  if(distance<=143||distance>=750||!home.branches.length)return offset;
-  const tracks=turnout(min(distance,569)*(home===trip.traffic.start?1:-1)+(home===trip.traffic.start?0:trip.traffic.total));
-  const outer=side<0?min(offset,...tracks):max(offset,...tracks);
-  return blend(outer,offset,smooth((distance-565)/185))
+  const base=side<0?outerLoop(home,shift):0;
+  let width=0;
+  for(const lead of home.leads){
+    if(lead.side!==side)continue;
+    width=max(width,(lead.offset+7)*smooth((distance-home.extent)/185)*(1-smooth((distance-lead.portal-22)/212)))
+  }
+  return base+side*width
 }
 function projectSide(p,offset){
   return {...p,x:p.x+offset*p.s}
 }
-function secondPlatform(p,q,j,home){
-  const off=-3*spacing;
+function secondPlatform(p,q,j,home,i){
+  const off=-3*spacing-i*platformPitch;
   const a=projectSide(p,off),b=projectSide(q,off);
   const strip=(x1,x2,h1,h2,col)=>shape([a.x-x1*a.s,a.y-h1*a.s,a.x-x2*a.s,a.y-h2*a.s,
     b.x-x2*b.s,b.y-h2*b.s,b.x-x1*b.s,b.y-h1*b.s],col);
@@ -100,16 +146,17 @@ function secondPlatform(p,q,j,home){
   if(j%10===4){
     box(a.x-5.6*a.s,a.y-4.48*a.s,3.46*a.s,.93*a.s,'#154664');
     ctx.font='bold '+max(2,a.s*.41)+'px sans-serif';ctx.fillStyle=white;
-    ctx.fillText(towns[home.id].name+' · '+(3-home.platform)+'台',a.x-5.42*a.s,a.y-3.87*a.s)
+    ctx.fillText(towns[home.id].name+' · '+(1+(home.platform+i)%home.count)+'台',a.x-5.42*a.s,a.y-3.87*a.s)
   }
 }
 // Draw the sides as perspective quads so a passing train remains visible after its nose passes.
-function train(front,style,parked,point,position){
-  const count=parked?4:6,car=21;
+function train(front,style,parked,point,position,lead=null){
+  const count=lead?3:parked?4:6,car=21;
   if(front>limitZ||front+car*count<2)return;
   const stripe=style?'#bd4836':'#1b7389';
   const at=z=>{
     const p=point(z),shift=yardAt(position+z).shift;
+    if(lead)return projectSide(p,leadAxis(lead,position+z));
     return projectSide(p,parked?-spacing-2*shift:-spacing-shift)
   };
   ctx.save();
@@ -119,7 +166,8 @@ function train(front,style,parked,point,position){
     function panel(z1,z2,h1,h2,col){
       if(z2<1||z1>=limitZ)return;
       const p=at(max(1,z1)),q=at(min(limitZ,z2));
-      const x=p.x+1.53*p.s,u=q.x+1.53*q.s;
+      const side=lead?.side===1?-1:1;
+      const x=p.x+side*1.53*p.s,u=q.x+side*1.53*q.s;
       shape([x,p.y-h1*p.s,x,p.y-h2*p.s,u,q.y-h2*q.s,u,q.y-h1*q.s],col)
     }
     panel(near,far,.22,4.06,'#dedfd8');panel(near,far,.18,.7,'#303c44');
@@ -146,7 +194,7 @@ function train(front,style,parked,point,position){
       tile(-.04,-3.36,.08,1.18,'#152a37');
       tile(-1.52,-1.76,3.04,.29,stripe);tile(-1.31,-.78,2.62,.37,'#384958');
       ctx.font='bold .265px sans-serif';ctx.fillStyle='#ffdc8c';ctx.textAlign='center';
-      ctx.fillText(parked?'停 靠':'城 际',0,-3.54);
+      ctx.fillText(lead?(parked?'支线待发':'支线客车'):parked?'停 靠':'城 际',0,-3.54);
       for(let sign of [-1,1]){
         tile(sign*.97-.27,-1.42,.54,.32,'#263543');
         tile(sign*.97-.18,-1.36,.36,.19,parked?'#da503d':'#fff6c5');
@@ -163,7 +211,57 @@ function trainPositions(position){
     const z=initial-trip.elapsed*speed/3600*OPTICAL-position;
     if(z<limitZ&&z>-130&&position+z<total-112)arr.push({z,style,parked:false})
   }
-  if(start.parked&&position<120)arr.push({z:30-position,style:1,parked:true});
-  if(end.parked&&total-position<limitZ+80)arr.push({z:total-position-40,style:1,parked:true});
+  if(start.parked&&position<start.extent)arr.push({z:start.extent-91-position,style:1,parked:true});
+  if(end.parked&&total-position<limitZ+end.extent)arr.push({z:total-position-end.extent+7,style:1,parked:true});
+  for(const home of [start,end])for(const lead of home.leads){
+    if(!lead.service)continue;
+    const approach=home===end;
+    const gap=approach?total-position:position;
+    if(gap>lead.portal+limitZ)continue;
+    // Approach services roll to a stop on their own lead, clear of the points.
+    if(lead.entered==null)lead.entered=trip.life.time;
+    const t=trip.life.time-lead.entered;
+    const progress=lead.moving?smooth(t/max(5,lead.room/14)):.48;
+    const distance=lead.ready+lead.room*(1-progress);
+    const z=(approach?total-distance-63:distance)-position;
+    if(z<limitZ&&z>-64)arr.push({z,style:lead.rank,parked:!lead.moving||progress>=1,lead})
+  }
   return arr.sort((a,b)=>b.z-a.z)
+}
+
+// Short covered leads carry branch traffic out of the station corridor.
+// The name board and aspect belong to the same track as the service.
+function branchFeatures(p,{home,distance}){
+  for(const lead of home.leads){
+    const mouth=abs(distance-lead.portal)<1.5;
+    const signal=abs(distance-lead.ready+21)<1.5;
+    if(!mouth&&!signal)continue;
+    const m=home===trip.traffic.start?distance:trip.traffic.total-distance;
+    ctx.save();ctx.translate(p.x+leadAxis(lead,m)*p.s,p.y);ctx.scale(p.s,p.s);
+    const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+    if(mouth){
+      rect(-3.04,-7.7,6.08,7.7,'#989994');rect(-3.18,-7.92,6.36,.36,'#dedaca');
+      for(const sign of [-1,1]){
+        const a=sign*3.04,b=sign*4.24;
+        shape([a,-6.3,b,-1.65,b,0,a,0],'#888b83');
+      }
+      rect(-2.42,-6,4.84,6.05,'#17232c');rect(-2.1,-5.5,4.2,5.04,'#0b151a');
+      for(let j=0;j<4;j++){
+        const h=-5.58+j*.29;
+        rect(-1.86+j*.2,h,.48,.094,'#ffe2b0');
+        rect(1.38-j*.2,h,.48,.094,'#ffe2b0')
+      }
+      for(const a of [-.76,.76])shape([a,0,a*.32,-.55],'#899aa5',true,.13);
+      rect(-2.53,-7.54,5.06,1.34,'#175069');
+      ctx.fillStyle='#fff9db';ctx.textAlign='center';ctx.font='bold .79px "Microsoft YaHei",sans-serif';
+      ctx.fillText(lead.name+'方向',0,-6.55,4.74);
+      for(const sign of [-1,1])for(let i=0;i<5;i++)rect(sign*2.72-.23,-.4-i*.59,.46,.28,'#fcd565')
+    }else{
+      const x=lead.side*2.44;
+      rect(x-.084,-3.7,.168,3.8,'#41474b');rect(x-.37,-4.54,.74,1.46,'#1c292e');
+      disk(x,-4.16,.22,lead.service?'#ff4835':'#385347');
+      disk(x,-3.54,.22,lead.service?'#263b3e':'#67ef9f')
+    }
+    ctx.restore()
+  }
 }

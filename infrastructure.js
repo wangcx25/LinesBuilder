@@ -97,8 +97,7 @@ function bridgeFurniture(p,q,m,j){
 function roadAxis(m,side,lane){
   const shoulder=roadside(m,side);
   if(lane)return shoulder+side*localRoad(lane,m).x;
-  const level=trip.neighborhoods[sceneIndex(trip.l,m/OPTICAL)]?.level??0;
-  return shoulder+side*(11.5+85*(1-smooth(level*6)))
+  return shoulder+side*(12.8+streetBend(m))
 }
 
 // Industrial parcels sit just inside the outer part of an urban neighbourhood.
@@ -109,7 +108,7 @@ function industrialSites(l){
     const hood=trip.neighborhoods[i],p=l.points[i];
     if(!hood||hood.level<.21||hood.level>.48||towns[hood.id].pop<8)continue;
     const m=round(p.len*OPTICAL/3)*3;
-    if(min(m,l.len*OPTICAL-m)<880||m-(list.at(-1)?.m??-900)<900)continue;
+    if(!frontageClear(m,48)||min(m,l.len*OPTICAL-m)<1000||m-(list.at(-1)?.m??-900)<900)continue;
     if([2,3,9].includes(p.t)||randomSite()>.29)continue;
     const first=randomSite()<.5?1:-1;
     for(const side of [first,-first]){
@@ -126,7 +125,7 @@ function industrialSites(l){
 }
 function industrialPark(p,point,site){
   const {kind,side,id}=site,q=point(p.z+42);
-  const x=p.x+side*18*p.s,u=q.x+side*18*q.s;
+  const x=p.x+(roadAxis(site.m,side)+side*6)*p.s,u=q.x+(roadAxis(site.m+42,side)+side*6)*q.s;
   const trim=['#376e80','#966043','#416762'][kind],town=towns[id].name.slice(0,-1);
   const roof=['#718997','#a16856','#598580'][kind];
   ctx.save();

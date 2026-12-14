@@ -133,23 +133,22 @@ function lifeFrame(position,point){
   for(const boat of boats)if(ahead(boat.m))add(boat.m,{type:'boat',boat});
   for(const bird of birds)if(ahead(bird.m)&&bird.start!=null)add(bird.m,{type:'bird',bird});
   const rural=(m,side)=>active[side===1?1:0].find(l=>l.start<=m&&l.end>=m);
+  const {distance,at}=trip.mileage;
   // Infinite traffic streams avoid wrapping vehicles to the other end of a visible street.
   for(const side of [-1,1])for(const dir of [-1,1])for(const walk of [false,true]){
     const interval=walk?14:42,speed=walk?1.29:dir===1?11.3:9.4;
     const shift=time*dir*speed+side*17+dir*6;
-    for(let n=Math.floor((position-shift)/interval);;n++){
-      const seed=noise(n*5+side*7,dir*13,1),m=n*interval+shift+seed*interval*.55;
+    for(let n=Math.floor((distance(position)-shift)/interval);;n++){
+      const seed=noise(n*5+side*7,dir*13,1),m=at(n*interval+shift+seed*interval*.55);
       if(m>position+limitZ)break;
-      if(m<position+1||m>trip.traffic.total)continue;
+      if(m<position+1)continue;
       const i=sceneIndex(trip.l,m/OPTICAL),t=trip.l.points[i].t;
       if([2,3,9].includes(t)||nearGates.some(g=>abs(m-g.m)<13))continue;
       const hood=trip.neighborhoods[i],lane=rural(m,side);
       if(!hood&&(!lane||walk||seed<.66))continue;
       if(lane&&(m<lane.start+12||m>lane.end-12))continue;
-      if(hood&&walk&&seed>.27+.39*hood.level)continue;
-      const yard=yardAt(m);
-      if(yard.home.branches.length&&yard.distance>145&&yard.distance<755)continue;
-      add(m,{type:walk?'pedestrian':'car',lane,dir,side,seed,k:Math.floor(seed*89)})
+      if(hood&&(!trip.streets[i]||streetFade(m)<=0||walk&&seed>.62))continue;
+      add(m,{type:walk?'pedestrian':'car',lane,dir,side,seed,serial:n,k:Math.floor(seed*89)})
     }
   }
   return {actors,rural,nearGates}

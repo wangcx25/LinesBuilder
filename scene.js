@@ -148,8 +148,14 @@ function prepareScene(){
     }
     return nearest?{id:nearest.id,level}:null
   });
+  trip.streets=planStreets(l);trip.mileage=streetMileage(trip.traffic.total);
   trip.details=districtPlan(l);
+  trip.overpasses=[];
+  for(const [j,items] of trip.details)for(const item of items){
+    if(item.type==='walk'||item.type==='flyover')trip.overpasses.push({m:j*3,type:item.type})
+  }
   trip.plants=industrialSites(l);
+  trip.blocks=planBlocks(l);
   trip.life=routeLife(l);
   for(const g of trip.life.gates)trip.works.flatten(g.m-12,g.m+12,102);
   // Track structures use the exact same sampled chainage as the survey.
@@ -244,16 +250,6 @@ function drawDrive(){
       box(gp.x-12*gp.s,y,12.5*gp.s,1,'#12394c54');
       if(wave>.68&&screen%5===0)box(w*noise(gm,screen,2),y,min(86,1.22*gp.s),1,'#cff8f2aa')
     }
-    if(trip.neighborhoods[idx]&&!waterSurface&&surfaceType!==2){
-      for(const side of [-1,1]){
-        const road=gp.x+(roadAxis(gm,side,null)-2.5)*gp.s;
-        ctx.globalAlpha=smooth(trip.neighborhoods[idx].level*6);
-        box(road,y,5*gp.s,1,'#777c7b');
-        if(gm%7<3)box(road+2.42*gp.s,y,.12*gp.s,1,'#ffe4a3');
-        box(road+(side===1?4.8:-1.85)*gp.s,y,2.05*gp.s,1,'#bfb6a6');
-        ctx.globalAlpha=1
-      }
-    }
     if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
     else if(t===3||t===9)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
     else embankment(x,y,s,m,trip.works.height(m),gravel);
@@ -266,6 +262,12 @@ function drawDrive(){
     const deck=frameLife.nearGates.find(g=>abs(m-g.m)<4.5);
     if(deck)box(x-(spacing+1.94)*s,y,(spacing+3.88)*s,1,'#6c7070');
     const offsets=turnout(m);offsets.push(0);
+    if(offsets.length>2&&t!==2&&s>1){
+      const left=min(...offsets)-1.7,right=max(...offsets)+1.7;
+      ctx.globalAlpha=.74;
+      ctx.drawImage(gravel,0,screen,640,1,x+left*s,y,(right-left)*s,1);
+      ctx.globalAlpha=1
+    }
     for(const lateral of offsets){
       const center=x+lateral*s;
       if(center+a<0||center-a>w)continue;
@@ -419,7 +421,7 @@ function drawDrive(){
     let t=terrainAt(z);if(t===2)continue;
     const rail=point(z);
     let p=groundPoint(z),{x,y,s}=p;
-    const m=j*3,from=m<105,to=abs(z-remain)<105;
+    const m=j*3,yard=yardAt(m),from=m<trip.traffic.start.extent,to=abs(z-remain)<trip.traffic.end.extent;
     const station=from||to,hood=trip.neighborhoods[indexAt(z)];
     ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
     const actors=frameLife.actors.get(j);
@@ -431,8 +433,16 @@ function drawDrive(){
       if(j%5===0){
         backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
       }
+      if(hood){
+        for(const b of trip.blocks.get(j)||[])drawBlock(p,groundPoint,b);
+        if(trip.streets[indexAt(z)]){
+          const q=groundPoint(z+3);
+          for(const side of [-1,1])streetSurface(p,q,side,m)
+        }
+      }
       if(!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
     }
+    if(yard.home.leads.length&&m<trip.traffic.total)branchFeatures(rail,yard);
     if(actors)for(const actor of actors)if(!actor.lane&&actor.type!=='bird'&&actor.type!=='gate')drawStreetActor(actor,position,groundPoint);
     if(t===3||t===9){
       if(clipped)ctx.restore();
@@ -443,22 +453,21 @@ function drawDrive(){
         const sideP=projectSide(p,off),sideQ=projectSide(groundPoint(z+3.04),roadside(m+3.04,side));
         const x=sideP.x;
         if(hood){
-          const {id,level}=hood;
-          if(level>.13&&!trip.plants.some(a=>a.side===side&&abs(a.m-m)<93)&&j%7===0&&noise(j*5,side*81,2)<.24+level*.52)
-            cityBlock(sideP,projectSide(groundPoint(z+15),off),side,id,j,level);
-          if(j%4===0&&!(station&&side===1)){
-            const u=x+side*6.7*s;
-            box(u,y-4.6*s,.082*s,4.6*s,'#556363');
-            box(u-.14*s,y-4.6*s,.34*s,.2*s,'#f5df9f');
-          }
-          const q=sideQ;
-          if(station&&side<0&&yardAt(m).home.large){
-            secondPlatform(p,point(z+3.04),j,yardAt(m).home);continue
-          }
-          if(yardAt(m).home.branches.length&&yardAt(m).distance<570&&!station)continue;
-          if(station&&side===1){
-            platform(p,q,j,from?l.a:l.b,from?trip.crowdA:trip.crowdB,from?-position:remain,point);
+          if(station&&side<0&&yard.home.large){
+            for(let i=yard.home.count-2;i>=0;i--)secondPlatform(rail,point(z+3.04),j,yard.home,i);
             continue
+          }
+          if(station&&side===1){
+            platform(rail,point(z+3.04),j,from?l.a:l.b,from?trip.crowdA:trip.crowdB,from?-position:remain,point);
+            continue
+          }
+          if(m>trip.traffic.total||!trip.streets[indexAt(z)])continue;
+          const q=sideQ;
+          if(j%8===0&&streetBend(m)<1){
+            const u=x+side*8.4*s;
+            box(u,y-5.8*s,.1*s,5.8*s,'#556363');
+            box(u,y-5.8*s,side*1.31*s,.12*s,'#374852');
+            box(u+side*.74*s,y-5.72*s,side*.63*s,.16*s,'#ffe5ae')
           }
           for(const height of [.38,.82]){
             shape([x+side*4.3*s,y-s*height,q.x+side*4.3*q.s,q.y-height*q.s],'#5a6565',true,max(.65,.06*s))
@@ -506,7 +515,7 @@ function drawDrive(){
         }
       }
       if(clipped)ctx.restore();
-      if(j%10===0&&!station&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
+      if(j%10===0&&!station&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
     }
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1
@@ -516,7 +525,7 @@ function drawDrive(){
     for(let ht of [5.55,6.46])shape([q.x,q.y-ht*q.s,half,-2],'#2c3840',true,1.5)
   }
   while(portals<spans.length)bore(spans[portals++]);
-  for(const item of trainPositions(position))train(item.z,item.style,item.parked,point,position);
+  for(const item of trainPositions(position))train(item.z,item.style,item.parked,point,position,item.lead);
   if(tunnel)mist(half,horizon+h*.25,h*.41,'rgba(253,232,174,.13)');
   const inside=trip.spans.find(a=>a.a<=position&&a.b>=position);
   const cover=inside?sat(min(position-inside.a,inside.b-position)/16):0;

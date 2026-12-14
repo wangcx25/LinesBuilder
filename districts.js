@@ -91,7 +91,7 @@ function districtPlan(l){
     if([2,3,9].includes(t))continue;
     const hood=trip.neighborhoods[i],distance=min(pos,total-pos);
     if(hood){
-      if(towns[hood.id].pop>=9&&distance>760&&hood.level>.18&&r()<.18)
+      if(towns[hood.id].pop>=9&&distance>960&&streetBend(pos)===0&&hood.level>.18&&r()<.18)
         push(pos,{type:r()<.49?'walk':'flyover',side:r()<.5?1:-1});
       continue
     }
@@ -125,7 +125,7 @@ function districtPlan(l){
     if(town.pop<9)continue;
     for(const [d,type] of [[870,'walk'],[1725,'flyover']]){
       const pos=end?total-d:d,i=sceneIndex(l,pos/OPTICAL);
-      if(trip.neighborhoods[i]?.id!==town.id||[2,3,9].includes(l.points[i].t))continue;
+      if(trip.neighborhoods[i]?.id!==town.id||streetBend(pos)>0||[2,3,9].includes(l.points[i].t))continue;
       for(let j=round(pos/3)-68;j<=round(pos/3)+68;j++)plan.delete(j);
       push(pos,{type,side:end?-1:1})
     }
@@ -212,7 +212,7 @@ function crossing(p,point,walk,side){
   const {x,y,s,z}=p,q=point(z+(walk?4:10)),h=walk?8.5:9.6;
   shape([x-45*s,y,x+45*s,y,q.x+45*q.s,q.y,q.x-45*q.s,q.y],'#1f2d3c52');
   // Deck, soffit and two free-standing piers straddling both running tracks.
-  const line=(a,b,c)=>shape([x-55*s,y-a*s,x+55*s,y-a*s,x+55*s,y-b*s,x-55*s,y-b*s],c);
+  const line=(a,b,c)=>shape([x-190*s,y-a*s,x+190*s,y-a*s,x+190*s,y-b*s,x-190*s,y-b*s],c);
   const beam=y-h*s;
   shape([x-55*s,beam,x+55*s,beam,q.x+55*q.s,q.y-h*q.s,q.x-55*q.s,q.y-h*q.s],'#3b454b');
   for(const sign of [-1,1]){
@@ -231,16 +231,20 @@ function crossing(p,point,walk,side){
   }
   if(!walk){
     // A rising feeder ramp bends away from the railway.
-    const edge=(f,height)=>{const r=point(z+f*155);return [r.x+side*(16+76*f*f)*r.s,r.y-(height+f*4)*r.s]};
-    for(let i=18;i>0;i--){
-      const a=i/18,b=(i-1)/18;
-      if(i%4===0){const v=edge(a,h);shape([...v,...edge(a,-4*a)],'#90948e',true,1.15*point(z+155*a).s)}
+    const edge=(f,height)=>{const r=point(z+f*155);return [r.x+side*(16+185*f*f)*r.s,r.y-(height+f*4)*r.s]};
+    for(let i=25;i>0;i--){
+      const a=i/25,b=(i-1)/25;
+      if(i%4===0&&a>.25){const v=edge(a,h);shape([...v,...edge(a,-4*a)],'#90948e',true,1.15*point(z+155*a).s)}
       shape([...edge(a,h),...edge(b,h),...edge(b,h+1.12),...edge(a,h+1.12)],'#818e91');
       shape([...edge(a,h+1.12),...edge(b,h+1.12)],'#ede5cf',true,max(1,.16*s))
     }
     for(const sign of [-1,1]){
-      const phase=(trip.life.time*(sign>0?10:7)+(sign>0?42:17))%92-46;
-      profileCar(x+sign*phase*s,beam-1.1*s,s,sign,sign>0?6:3)
+      const time=trip.life.time*(sign>0?10:7);
+      for(let i=Math.floor((time-180)/42);i<=(time+180)/42;i++){
+        const phase=time-i*42+sign*8,k=(i%21+21)%21;
+        ctx.save();ctx.globalAlpha*=1-smooth((abs(phase)-120)/56);
+        profileCar(x+sign*phase*s,beam-1.1*s,s,sign,k);ctx.restore()
+      }
     }
   }else{
     for(let i=0;i<5;i++){
@@ -273,10 +277,12 @@ function localDetails(items,p,point){
   }
 }
 function backRow(p,side,bands,hood,j){
-  const k=noise(j*3,side*3,1),x=p.x+side*p.s*(47+k*49);
+  const k=noise(j*3,side*3,1),m=j*3;
+  if(hood&&(streetBend(m)>0||!frontageClear(m,15)))return;
+  const x=p.x+side*p.s*(hood?abs(roadAxis(m,side))+42+k*52:47+k*49);
   if(bands[k<.3?3:4].water<1)return;
   if(hood&&towns[hood.id].pop>=9&&hood.level>.13){
-    const high=(13+k*46)*(.47+hood.level*.58),width=15+9*k;
+    const high=(10+k*towns[hood.id].pop*3.4)*(.47+hood.level*.58),width=15+9*k;
     const pic=scenery.houses[7+8*(j%2)];
     const u=x-width*p.s*.5,v=p.y-high*p.s;
     ctx.drawImage(pic,u,v,width*p.s,high*p.s);

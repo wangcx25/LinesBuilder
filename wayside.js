@@ -48,12 +48,10 @@ function facade(i){
   box(0,0,w,5,'#6b7374');box(0,0,w,2,'#f8f5e6');
   return c
 }
-function cityBlock(p,q,side,id,j,strength){
-  const town=towns[id],dist=15.5+9*noise(j*7,id,4),width=11+noise(j,id,3)*6;
+function cityBlock(p,q,side,id,j,width,floors){
   const high=noise(j*91,side*57+id,6);
-  const floors=clamp(round((1+town.pop*.56)*strength*high)+1,2,9);
-  const pic=scenery.houses[floors-2+(high<.5?0:8)],height=floors*3.2;
-  const ax=p.x+p.s*side*dist,bx=q.x+q.s*side*dist;
+  const pic=scenery.houses[min(7,floors-2)+(high<.5?0:8)],height=floors*3.2;
+  const ax=p.x,bx=q.x;
   const corner=(p,x,y)=>[x,p.y-y*p.s];
   function strip(a,b,col){
     shape([...corner(p,ax,a),...corner(q,bx,a),...corner(q,bx,b),...corner(p,ax,b)],col)
@@ -69,6 +67,15 @@ function cityBlock(p,q,side,id,j,strength){
     const roof=t=>[line(t)[0],line(t)[1]-height*(p.s+(q.s-p.s)*t)];
     shape([...line(f),...line(g),...roof(g),...roof(f)],side>0?'#aea99e':'#87837c')
   }
+  // Shop windows wrap around the street-facing wall.
+  strip(.12,2.98,'#253846');
+  strip(.53,2.44,high<.42?'#51707d':'#627676');
+  strip(2.41,2.53,high<.38?'#f4c986':'#bed0c9');
+  strip(2.72,3.28,['#356961','#903e2d','#594e44','#305878'][j%4]);
+  for(let i=0;i<8;i++){
+    const t=i/8,u=blend(ax,bx,t),v=blend(p.y,q.y,t),k=blend(p.s,q.s,t);
+    box(u,v-k*2.71,max(1,.091*k),k*2.54,'#253e4b')
+  }
   const x=side<0?ax-width*p.s:ax;
   ctx.drawImage(pic,x,p.y-height*p.s,width*p.s,height*p.s);
   if(floors<4){
@@ -79,7 +86,7 @@ function cityBlock(p,q,side,id,j,strength){
 function crowd(id,l){
   const n=passengers(id,l),r=random(state.seed^Math.imul(id+1,195311));
   return Array.from({length:n},(_,i)=>({
-    z:6+(i+r()*.65)*87/n,side:2.66+r()*1.94,scale:.86+r()*.19,
+    z:6+(i+r()*.65)*(stationSize(id).extent-12)/n,side:2.66+r()*1.94,scale:.86+r()*.19,
     jacket:Math.floor(r()*9),bag:r()>.43,phase:r()*6.28
   }))
 }
@@ -144,9 +151,10 @@ function platform(p,q,j,id,people,origin,point){
   }
   slab(1.92,8.7,4.68,4.8,'#435461');slab(1.92,1.92,4.68,5.03,'#bcc5c6');
   slab(1.91,1.91,4.72,4.82,'#207372');slab(2.6,2.75,4.66,4.66,'#fff6cf');
+  const extent=yardAt(j*3).home.extent;
   for(let i=people.length-1;i>=0;i--){
     const rider=people[i];
-    const z=rider.z+origin-(id===trip.l.b&&i%3===1?98:0);
+    const z=rider.z+origin-(id===trip.l.b&&i%3===1?extent-6:0);
     if(z>=p.z&&z<p.z+3)traveler(point(z),rider)
   }
 }

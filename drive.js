@@ -50,7 +50,7 @@ function arrival(){
     trip.waiting=5;save();
     $('#dwell').hidden=false;
     $('#dwell strong').textContent='停靠 '+towns[l.b].name+'站 · +'+money(reward);
-    $('#dwell span').textContent=note+' · 下一站 '+towns[trip.legs[trip.index+1].b].name;
+    $('#dwell span').textContent=note+(trip.traffic.end.link?.reverse?' · 换端折返':'')+' · 下一站 '+towns[trip.legs[trip.index+1].b].name;
     return
   }
   state.trips++;save();endDrive();
@@ -142,7 +142,8 @@ function tick(now){
   let text=trip.waiting?'停站上下客':v<1&&!auto?'按住 ↑ 牵引起步':auto?'自动驾驶':remain<=stopDist+.1&&v>16?'请制动，准备停车':remain<.38?'低速进站':brake?'正在制动':power?'正在牵引':'惰行中';
   const slope=abs(grade)<.1?'平坡':(grade>0?'上坡 ↑ ':'下坡 ↓ ')+abs(grade).toFixed(1)+'‰';
   const gate=trip.life.gates.find(g=>g.m>=trip.d*OPTICAL&&g.m-trip.d*OPTICAL<305);
-  const status=trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':trip.traffic.start.diverge&&trip.d*OPTICAL>145&&trip.d*OPTICAL<585?'支线出站':yard.distance<360?(yard.distance>120&&yard.home.large?'自动变道':'站台 '+platformNo):terrainNames[t.t]);
+  const link=yard.home.link,connecting=link&&yard.distance>yard.home.extent&&yard.distance<yard.home.extent+500;
+  const status=connecting?(link.reverse?'折返联络线':'转向联络线'):trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':trip.traffic.start.diverge&&trip.d*OPTICAL>145&&trip.d*OPTICAL<585?'支线出站':yard.distance<yard.home.extent+244?(yard.distance>yard.home.extent&&yard.home.large?'自动变道':platformNo+' 台 / 共 '+yard.home.count+' 台'):terrainNames[t.t]);
   $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
   const time=$('#trip em');
   time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · 到达 '+trip.traffic.end.platform+' 台';

@@ -88,8 +88,11 @@ function resident(p,k,dir,working=false){
     stroke(.19,-.57,x,y,'#815734',.05);stroke(x,y,x-.19,y+.084,'#313940',.084);
     stroke(.18,-.37,.51,-.125,coat,.117);stroke(.51,-.125,.61,.09,skin,.088)
   }else{
-    stroke(-.05,-.46,-step,-.18,coat,.119);
-    stroke(-step,-.18,-step+.12,.086,skin,.079);
+    if(weatherLevel('雨')>.018)umbrella(k,coat,skin,stroke);
+    else{
+      stroke(-.05,-.46,-step,-.18,coat,.119);
+      stroke(-step,-.18,-step+.12,.086,skin,.079)
+    }
     if(k%3===0)stroke(-.228,-.43,-.228,-.1,'#48382b',.187)
   }
   ctx.restore()
@@ -184,13 +187,16 @@ function drawStreetActor(actor,position,point){
   function at(distance){
     const a=position+distance;
     const center=roadAxis(a,side,lane);
-    const off=type==='pedestrian'?side*3.34:dir*(lane?1.53:1.18);
+    const off=lane?dir*1.53:streetScale(a)*(type==='pedestrian'?side*(k%2?3.49:-3.49):dir*1.28);
     return projectSide(point(distance),center+off)
   }
   ctx.save();
   if(lane)ctx.globalAlpha*=localRoad(lane,m).alpha;
-  else ctx.globalAlpha*=smooth((trip.neighborhoods[sceneIndex(trip.l,m/OPTICAL)]?.level??0)*6);
-  if(type==='car')motorCar(at(z),at(z+(k%9===0?8:4.26)),k,dir);
+  else ctx.globalAlpha*=streetFade(m);
+  if(type==='car'){
+    const road=trip.mileage,tail=road.at(road.distance(m)+(k%9===0?8:4.26));
+    motorCar(at(z),at(tail-position),k,dir)
+  }
   else resident(at(z),k,dir);
   ctx.restore()
 }
