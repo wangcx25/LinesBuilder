@@ -136,7 +136,7 @@ function prepareScene(){
   let l=trip.l;
   enterWeather();
   trip.traffic=timetable(l);
-  trip.works=structures(l,gradeProfile(l));trip.grade=trip.works.grade;
+  trip.works=structures(l,gradeProfile(l),trip.traffic);trip.grade=trip.works.grade;
   trip.fields=surroundings(l);
   trip.crowdA=crowd(l.a,l);trip.crowdB=crowd(l.b,l);
   // Also render towns passed without a scheduled stop.
@@ -149,6 +149,7 @@ function prepareScene(){
     return nearest?{id:nearest.id,level}:null
   });
   trip.streets=planStreets(l);trip.mileage=streetMileage(trip.traffic.total);
+  trip.corridor=corridorPlan(l);
   trip.details=districtPlan(l);
   trip.overpasses=[];
   for(const [j,items] of trip.details)for(const item of items){
@@ -219,7 +220,8 @@ function drawDrive(){
     return p
   }
   skyline(w,h,F,rows[limitZ],theta+yaw);
-  const frameLife=lifeFrame(position,point);
+  const waterRow=shoreRenderer(l,position,w,rows[limitZ],F);
+  const frameLife=lifeFrame(position,point),rapid=motorwayFrame(position);
   const indexAt=z=>sceneIndex(l,(position+z)/OPTICAL);
   let terrainAt=z=>l.points[indexAt(z)].t;
   let remain=(l.len-d)*OPTICAL;
@@ -235,23 +237,16 @@ function drawDrive(){
     const field=trip.fields[idx],next=trip.fields[idx+1]||field,t=terrainAt(z);
     const f=sat((gm/OPTICAL-l.points[idx].len)/max(.00001,(l.points[idx+1]?.len??l.len)-l.points[idx].len));
     const a=round(s*1.78)+1,screen=Math.floor(m*12.5)%256;
-    const waterSurface=surfaceType===3||surfaceType===9;
-    box(0,y,w,1,waterSurface||surfaceType===2?'rgb('+landRGB[surfaceType].join(' ')+')':mixLand(field.color,next.color,f));
+    box(0,y,w,1,surfaceType===2?'rgb('+landRGB[surfaceType].join(' ')+')':mixLand(field.color,next.color,f));
     let visible=sat((y-y0)/35),span=round(640/(1+s*.009));
-    if(surfaceType!==2&&!waterSurface){
+    if(surfaceType!==2){
       ctx.globalAlpha=.32*visible;
       ctx.drawImage(grass,round((640-span)*.5),screen,span,1,0,y,w,1);
       ctx.globalAlpha=1
     }
-    if(waterSurface){
-      const wave=noise(gm,11,1.1);
-      ctx.globalAlpha=.08+wave*.18;
-      ctx.drawImage(gravel,0,screen,640,1,0,y,w,1);ctx.globalAlpha=1;
-      box(gp.x-12*gp.s,y,12.5*gp.s,1,'#12394c54');
-      if(wave>.68&&screen%5===0)box(w*noise(gm,screen,2),y,min(86,1.22*gp.s),1,'#cff8f2aa')
-    }
+    if(surfaceType!==2)waterRow(gp,y,gm,screen,gravel,groundRows[limitZ]);
     if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
-    else if(t===3||t===9)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
+    else if(t===3||t===9||elevatedAt(m)>.25)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
     else embankment(x,y,s,m,trip.works.height(m),gravel);
     if(y<=y0+1)continue;
     if(t!==2&&s>1.4){
@@ -408,7 +403,7 @@ function drawDrive(){
   outsideRail.rect(0,0,w,h);
   const rim=[];
   for(let z=1;z<=limitZ;z+=max(1,Math.floor(z/25))){
-    const p=point(z),edge=[3,9].includes(terrainAt(z))?2.81:1.89;
+    const p=point(z),edge=[3,9].includes(terrainAt(z))||elevatedAt(position+z)>.25?2.81:1.89;
     rim.push([p.x-(spacing+edge)*p.s,p.y,p.x+edge*p.s])
   }
   outsideRail.moveTo(rim[0][0],rim[0][1]);
@@ -426,11 +421,13 @@ function drawDrive(){
     ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
     const actors=frameLife.actors.get(j);
     const overWater=t===3||t===9;
-    const clipped=(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
+    const fastRoad=rapid.roads.find(h=>m>=h.start&&m<h.end);
+    const viaduct=yard.home.elevated&&flyHeight(yard.distance)>.25;
+    const clipped=viaduct||(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
     if(clipped){ctx.save();ctx.clip(outsideRail,'evenodd')}
     if(t!==3&&t!==9){
       const bands=trip.fields[indexAt(z)];
-      if(j%5===0){
+      if(j%5===0&&!fastRoad){
         backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
       }
       if(hood){
@@ -440,11 +437,21 @@ function drawDrive(){
           for(const side of [-1,1])streetSurface(p,q,side,m)
         }
       }
-      if(!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
+      if(!fastRoad&&!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
     }
-    if(yard.home.leads.length&&m<trip.traffic.total)branchFeatures(rail,yard);
+    if(yard.home.leads.length&&m<trip.traffic.total){
+      if(yard.distance>395&&yard.distance<1260&&j%8===0){
+        for(const side of [-1,1]){
+          const shift=side*(75+noise(j,side,7)*52);
+          if(yard.home.leads.some(b=>abs(shift-leadAxis(b,m))<32))continue;
+          const size=(9+noise(j,side,1)*9)*s;
+          ctx.drawImage(scenery.atlas.woods[j%4],x+shift*s-size*2,y-size,size*4,size)
+        }
+      }
+      branchingRails(rail,point,groundPoint,m,yard,j)
+    }
     if(actors)for(const actor of actors)if(!actor.lane&&actor.type!=='bird'&&actor.type!=='gate')drawStreetActor(actor,position,groundPoint);
-    if(t===3||t===9){
+    if(t===3||t===9||viaduct){
       if(clipped)ctx.restore();
       bridgeFurniture(rail,point(z+3.05),m,j);
     }else{
@@ -453,14 +460,11 @@ function drawDrive(){
         const sideP=projectSide(p,off),sideQ=projectSide(groundPoint(z+3.04),roadside(m+3.04,side));
         const x=sideP.x;
         if(hood){
-          if(station&&side<0&&yard.home.large){
-            for(let i=yard.home.count-2;i>=0;i--)secondPlatform(rail,point(z+3.04),j,yard.home,i);
+          if(station){
+            stationView(rail,point(z+3.04),j,yard,from,position,remain,point,side);
             continue
           }
-          if(station&&side===1){
-            platform(rail,point(z+3.04),j,from?l.a:l.b,from?trip.crowdA:trip.crowdB,from?-position:remain,point);
-            continue
-          }
+          if(yard.home.leads.length&&yard.distance>375&&yard.distance<1320)continue;
           if(m>trip.traffic.total||!trip.streets[indexAt(z)])continue;
           const q=sideQ;
           if(j%8===0&&streetBend(m)<1){
@@ -479,18 +483,16 @@ function drawDrive(){
           continue
         }
         const bands=side===1?trip.fields[indexAt(z)].right:trip.fields[indexAt(z)].left;
-        const bi=indexAt(z),bp=l.points[bi],bn=l.points[bi+1]||bp;
-        const next=trip.fields[bi+1]||trip.fields[bi];
-        const fraction=(z+position-bp.len*OPTICAL)/max(.01,(bn.len-bp.len)*OPTICAL);
         if(frameLife.nearGates.some(g=>abs(m-g.m)<6))continue;
+        if(fastRoad?.side===side){
+          motorwaySlice(fastRoad,j,rapid,groundPoint,position);continue
+        }
         if(t===0)farmland(sideP,sideQ,side,m,bands,j);
         const lane=frameLife.rural(m,side);
         if(lane){
           countryRoad(p,groundPoint(z+3),side,m,lane);
           if(actors)for(const actor of actors)if(actor.lane===lane)drawStreetActor(actor,position,groundPoint);
         }
-        banks(sideP,sideQ,side,bands,side===1?next.right:next.left,sat(fraction),
-          sat(fraction+3/max(.01,(bn.len-bp.len)*OPTICAL)),m);
         if(frameLife.nearGates.some(g=>abs(m-g.m)<31))continue;
         const thick=t===1?4:t===5||t===8?0:t===6||t===0?1:2;
         for(let k=0;k<thick;k++){
@@ -515,7 +517,7 @@ function drawDrive(){
         }
       }
       if(clipped)ctx.restore();
-      if(j%10===0&&!station&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
+      if(j%10===0&&!station&&(!yard.home.leads.length||yard.distance>1260)&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
     }
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1

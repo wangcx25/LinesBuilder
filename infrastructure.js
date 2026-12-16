@@ -1,7 +1,7 @@
 'use strict';
 // One longitudinal profile for physics, the cab, the roadbed and the waterline.
 // All distances below use the same visual metres as track projection.
-function structures(l,base){
+function structures(l,base,traffic=null){
   const total=l.len*OPTICAL,step=5,n=Math.ceil(total/step);
   const lift=new Float32Array(n+1),mix=new Float32Array(n+1),flat=new Float32Array(n+1);
   const bridges=[],tunnels=[];
@@ -33,6 +33,15 @@ function structures(l,base){
       const m=i*step,d=max(0,a-m,m-b);
       const f=smooth(1-d/ramp);
       lift[i]=max(lift[i],height*f);mix[i]=max(mix[i],smooth((ramp+140-d)/140))
+    }
+  }
+  if(traffic)for(const home of [traffic.start,traffic.end]){
+    if(!home.elevated)continue;
+    for(let i=0;i<=min(n,Math.ceil(1530/step));i++){
+      const j=home===traffic.start?i:n-i;
+      const d=home===traffic.start?j*step:total-j*step;
+      lift[j]=max(lift[j],flyHeight(d));
+      mix[j]=max(mix[j],smooth((1530-d)/120))
     }
   }
   // Taper the ballast bed to ground level at stations, tunnel portals and crossings.

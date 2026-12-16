@@ -90,11 +90,7 @@ function districtPlan(l){
     const i=sceneIndex(l,pos/OPTICAL),t=l.points[i].t;
     if([2,3,9].includes(t))continue;
     const hood=trip.neighborhoods[i],distance=min(pos,total-pos);
-    if(hood){
-      if(towns[hood.id].pop>=9&&distance>960&&streetBend(pos)===0&&hood.level>.18&&r()<.18)
-        push(pos,{type:r()<.49?'walk':'flyover',side:r()<.5?1:-1});
-      continue
-    }
+    if(hood)continue;
     if(distance<750)continue;
     for(const sign of [-1,1]){
       const side=reversed?-sign:sign;
@@ -119,16 +115,10 @@ function districtPlan(l){
       }
     }
   }
-  // Guarantee a recognizable approach at a large terminus, clear of switches.
-  for(const end of [false,true]){
-    const town=towns[end?l.b:l.a];
-    if(town.pop<9)continue;
-    for(const [d,type] of [[870,'walk'],[1725,'flyover']]){
-      const pos=end?total-d:d,i=sceneIndex(l,pos/OPTICAL);
-      if(trip.neighborhoods[i]?.id!==town.id||streetBend(pos)>0||[2,3,9].includes(l.points[i].t))continue;
-      for(let j=round(pos/3)-68;j<=round(pos/3)+68;j++)plan.delete(j);
-      push(pos,{type,side:end?-1:1})
-    }
+  for(const site of trip.corridor.streets){
+    const j=round(site.m/3);
+    for(let k=j-50;k<=j+50;k++)plan.delete(k);
+    push(site.m,site)
   }
   return plan
 }
@@ -208,7 +198,7 @@ function cottage(p,q,side,x,k){
   shape([left-.45*p.s,y,(left+right)/2,top,right+.45*p.s,y],color,true,max(1,p.s*.34));
   box(left+width*p.s*.62,top,.72*p.s,1.26*p.s,'#856851')
 }
-function crossing(p,point,walk,side){
+function crossing(p,point,walk,side,site){
   const {x,y,s,z}=p,q=point(z+(walk?4:10)),h=walk?8.5:9.6;
   shape([x-45*s,y,x+45*s,y,q.x+45*q.s,q.y,q.x-45*q.s,q.y],'#1f2d3c52');
   // Deck, soffit and two free-standing piers straddling both running tracks.
@@ -262,14 +252,14 @@ function crossing(p,point,walk,side){
     if(walk)shape([u,beam-1.01*s,u+2.6*s,beam-3.51*s],'#e5eadf',true,max(.6,.089*s))
   }
   line(h+1.96,h+2.1,'#526368');
-  if(!walk)roadSign(p,h,side)
+  if(!walk)roadSign(p,h,side,site)
 }
 function localDetails(items,p,point){
   if(!items)return;
   for(const o of items){
     const {side,type,k}=o,x=p.x+o.x*side*p.s;
     if(type==='plant')industrialPark(p,point,o.site);
-    else if(type==='flyover'||type==='walk')crossing(p,point,type==='walk',side);
+    else if(type==='flyover'||type==='walk')crossing(p,point,type==='walk',side,o);
     else if(type==='herd')livestock(x,p.y,p.s,k);
     else if(type==='mill')turbine(x,p.y,p.s,k);
     else if(type==='village')cottage(p,point(p.z+9),side,o.x,k);
@@ -281,6 +271,8 @@ function backRow(p,side,bands,hood,j){
   if(hood&&(streetBend(m)>0||!frontageClear(m,15)))return;
   const x=p.x+side*p.s*(hood?abs(roadAxis(m,side))+42+k*52:47+k*49);
   if(bands[k<.3?3:4].water<1)return;
+  const yard=yardAt(m);
+  if(yard.home.leads.some(b=>yard.distance<b.reach&&abs((x-p.x)/p.s-leadAxis(b,m))<26))return;
   if(hood&&towns[hood.id].pop>=9&&hood.level>.13){
     const high=(10+k*towns[hood.id].pop*3.4)*(.47+hood.level*.58),width=15+9*k;
     const pic=scenery.houses[7+8*(j%2)];

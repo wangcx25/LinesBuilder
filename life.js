@@ -53,12 +53,21 @@ function routeLife(l){
       birds.push({m,k:r()*6,side:r()<.5?1:-1,count:2+Math.floor(r()*5)})
     }
   });
+  for(const h of trip.corridor.highways){
+    const lanes=roads[h.side===1?1:0];
+    for(let i=lanes.length-1;i>=0;i--)if(lanes[i].end>=h.start&&lanes[i].start<=h.end)lanes.splice(i,1);
+    for(let i=gates.length-1;i>=0;i--)if(gates[i].m>h.start-90&&gates[i].m<h.end+90)gates.splice(i,1);
+    for(const e of h.events)highlights.push(e.m)
+  }
+  const afloat=alignBoats(l,boats);
+  boats.length=0;boats.push(...afloat);
   for(const [j,items] of trip.details)if(items.some(o=>o.type==='flyover'||o.type==='walk'||o.type==='plant'))highlights.push(j*3);
   for(const item of [...gates,...boats,...birds])highlights.push(item.m);
   for(const {a,b,ramp} of trip.works.bridges){
     highlights.push(a-ramp*.52,a,b,b+ramp*.52)
   }
-  if(trip.traffic.start.diverge)highlights.push(460);
+  for(const home of [trip.traffic.start,trip.traffic.end])if(home.leads.length)
+    for(const d of [365,610,795,995])highlights.push(home===trip.traffic.start?d:total-d);
   highlights.sort((a,b)=>a-b);
   return {gates,boats,birds,roads,highlights,time:0,lastSound:-10}
 }

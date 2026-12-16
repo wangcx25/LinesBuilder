@@ -37,7 +37,7 @@ function surroundings(l){
     const color=[0,0,0];
     for(let i=-4;i<=4;i++){
       const type=atRoute(l,p.len+i*.04).t;
-      const rgb=landRGB[[2,3,9].includes(type)?p.t:type];
+      const rgb=landRGB[[3,9].includes(type)?0:type===2?p.t:type];
       for(let c=0;c<3;c++)color[c]+=rgb[c]*(5-abs(i))/25
     }
     return {left:side(-1),right:side(1),color}
@@ -118,35 +118,4 @@ function skyline(w,h,F,horizon,theta){
   ctx.drawImage(relief,0,groundY-h*.68,w,h*.68);
   distantDistricts(w,F,groundY-6,origin,cs,sn);
   box(0,groundY-19,w,19,gradient(groundY-19,groundY,['#a6c3c700','#95b9bc55']))
-}
-// Perpendicular samples are compressed laterally to keep rivers in the cab's field of view.
-function banks(p,q,side,bands,next,f,g,m){
-  const waterAt=(k,t)=>blend(bands[k].water,next[k].water,t);
-  // Interpolate the zero crossing of the shoreline between map samples.
-  const edges=[5.6,11,18,31,53,91,146];
-  const shore=(k,t)=>{
-    const a=waterAt(k,t);
-    const b=k===0?1:waterAt(k-1,t),c=k===4?-1:waterAt(k+1,t);
-    const center=edges[k+1],near=b>=0?blend(edges[k],center,sat(b/max(.0001,b-a))):edges[k];
-    const far=c>=0?blend(center,edges[k+2],sat(-a/max(.0001,c-a))):edges[k+2];
-    const delta=noise(m,k,7)*.83;
-    return a<0?[near+delta,far+delta]:[center+delta,center+delta]
-  };
-  for(let k=0;k<bands.length;k++){
-    if(waterAt(k,f)>=0&&waterAt(k,g)>=0)continue;
-    const [a,end]=shore(k,f),[b,far]=shore(k,g);
-    function strip(left,right,farLeft,farRight,col){
-      shape([p.x+side*left*p.s,p.y,p.x+side*right*p.s,p.y,
-        q.x+side*farRight*q.s,q.y-.6,q.x+side*farLeft*q.s,q.y-.6],col)
-    }
-    const wave=noise(m,k,3.7);
-    strip(a,end,b,far,bands[k].t===9?'#287d9c':'#4086a2');
-    strip(a,end,b,far,'rgba(199,238,236,'+wave*.18+')');
-    if(!k||waterAt(k-1,f)>=0)strip(a,a+.36,b,b+.36,'#c1c99b');
-    if(wave>.46){
-      const pos=a+(end-a)*noise(m,k,1);
-      const v=blend(p.y,q.y,.14);
-      shape([p.x+side*pos*p.s,v,p.x+side*(pos+1.4)*p.s,v],'#c0e9e966',true,min(1.6,p.s*.075))
-    }
-  }
 }

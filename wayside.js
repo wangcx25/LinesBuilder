@@ -147,7 +147,7 @@ function platform(p,q,j,id,people,origin,point){
     box(u,y-4.65*s,s*.06,.64*s,'#263d49');box(u+s*2.93,y-4.65*s,s*.06,.64*s,'#263d49');
     box(u-.1*s,y-4.31*s,3.26*s,1.03*s,'#e9eee7');box(u-.07*s,y-4.28*s,3.2*s,.97*s,'#154664');
     box(u-.07*s,y-3.45*s,3.2*s,.12*s,'#59c4b4');
-    ctx.font='bold '+max(2,s*.421)+'px sans-serif';ctx.fillStyle=white;ctx.fillText(towns[id].name+' · '+yardAt(j*3).home.platform+'台',u+.14*s,y-3.64*s)
+    ctx.font='bold '+max(2,s*.421)+'px sans-serif';ctx.fillStyle=white;platformBoard(towns[id].name+' · '+yardAt(j*3).home.platform+'台',u+.14*s,y-3.64*s,2.89*s,yardAt(j*3).home.swap)
   }
   slab(1.92,8.7,4.68,4.8,'#435461');slab(1.92,1.92,4.68,5.03,'#bcc5c6');
   slab(1.91,1.91,4.72,4.82,'#207372');slab(2.6,2.75,4.66,4.66,'#fff6cf');

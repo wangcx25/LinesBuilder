@@ -20,7 +20,9 @@ function streetBend(m){
   const road=trip.streets[sceneIndex(trip.l,m/OPTICAL)];
   if(!road)return 390;
   const d=max(0,min(m-road.a,road.b-m));
-  return 390*(1-min(1,d/road.taper))**2.65
+  const {home,distance}=yardAt(m);
+  const detour=home.leads.length?smooth((distance-410)/545)*(1-smooth((distance-1150)/425)):0;
+  return 390*max(detour,(1-min(1,d/road.taper))**2.65)
 }
 function streetFade(m){
   return 1-smooth((streetBend(m)-210)/175)
