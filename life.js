@@ -59,6 +59,14 @@ function routeLife(l){
     for(let i=gates.length-1;i>=0;i--)if(gates[i].m>h.start-90&&gates[i].m<h.end+90)gates.splice(i,1);
     for(const e of h.events)highlights.push(e.m)
   }
+  for(const item of [...trip.corridor.crossings,...trip.forks]){
+    const range=item.code?145:640;
+    highlights.push(item.m);
+    if(!item.code)highlights.push(item.m-230,item.m+135);
+    for(const lanes of roads)for(let i=lanes.length-1;i>=0;i--)
+      if(lanes[i].end>item.m-range&&lanes[i].start<item.m+range)lanes.splice(i,1);
+    for(let i=gates.length-1;i>=0;i--)if(abs(gates[i].m-item.m)<range)gates.splice(i,1)
+  }
   const afloat=alignBoats(l,boats);
   boats.length=0;boats.push(...afloat);
   for(const [j,items] of trip.details)if(items.some(o=>o.type==='flyover'||o.type==='walk'||o.type==='plant'))highlights.push(j*3);
@@ -95,6 +103,9 @@ function updateLife(dt,rate){
     if(gap&&trip.clock-life.lastSound<gap)return;
     soundscape.cue(name,side);life.lastSound=trip.clock
   };
+  for(const f of trip.forks)if(!f.passed&&m>=f.m){
+    f.passed=true;if(m-f.m<max(65,rate*34))play('points',0)
+  }
   for(const train of trip.traffic.opposing){
     const z=train.initial-trip.elapsed*train.speed*OPTICAL/3600-m;
     if(!train.called&&z<max(264,rate*62)){

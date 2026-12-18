@@ -10,6 +10,35 @@ function namedRoad(key){
   return [['国道','G'+(100+n%399),'#a22b23'],['省道','S'+(10+n%89),'#ae691f'],['县道','X'+(100+n%900),'#2365a3']][key%3]
 }
 function corridorPlan(l){
+  if(!l.pieces)return railCorridor(l,trip.traffic);
+  const result={streets:[],highways:[],crossings:[],sign:l.a>l.b?-1:1};
+  const rails=allRails(),byRail=new Map();
+  // Convert the physical alignment's fixed chainage into this service's
+  // distance. A through service inherits the signs of the shared track.
+  for(const part of l.pieces){
+    const line=rails[part.rail],dir=Math.sign(part.to-part.from);
+    const origin=line.points[part.from].len*OPTICAL,start=part.start*OPTICAL,end=start+part.len*OPTICAL;
+    const pos=m=>start+(m-origin)*dir;
+    const onPart=m=>m>=start&&m<end;
+    if(!byRail.has(line)){
+      const clearance=id=>({reserve:id>=0&&stationSize(id).degree>1?1510:0});
+      byRail.set(line,railCorridor(line,{start:clearance(line.a),end:clearance(line.b)}))
+    }
+    const plan=byRail.get(line);
+    for(const k of ['streets','crossings'])for(const a of plan[k]){
+      const m=pos(a.m);
+      if(onPart(m)&&!l.forks.some(f=>abs(f.d*OPTICAL-m)<670))
+        result[k].push({...a,m,side:dir*a.side})
+    }
+    for(const h of plan.highways){
+      const a=min(pos(h.start),pos(h.end)),b=max(pos(h.start),pos(h.end));
+      if(!onPart((a+b)/2)||l.forks.some(f=>f.d*OPTICAL>a-530&&f.d*OPTICAL<b+530))continue;
+      result.highways.push({...h,start:a,end:b,sign:h.sign*dir,side:h.side*dir,events:h.events.map(e=>({...e,m:pos(e.m)}))})
+    }
+  }
+  return result
+}
+function railCorridor(l,traffic){
   const total=l.len*OPTICAL,rev=l.a>l.b,sign=rev?-1:1;
   const pos=m=>rev?total-m:m;
   const key=n=>routeKey(l.a,l.b,n);
@@ -28,7 +57,7 @@ function corridorPlan(l){
     if(level<.16||towns[id].pop<9||[2,3,9].includes(terrain(p.x,p.y)))return;
     const seed=key(round(m));
     if(streets.some(a=>abs(a.ref-m)<300))return;
-    if(trip.traffic.start.reserve>pos(m)-180||trip.traffic.end.reserve>total-pos(m)-180)return;
+    if(traffic.start.reserve>pos(m)-180||traffic.end.reserve>total-pos(m)-180)return;
     streets.push({m:pos(m),ref:m,id,seed,type,side:side*sign,route:namedRoad(seed),letter:side>0?'B':'A'})
   }
   for(const end of [false,true]){
@@ -72,7 +101,20 @@ function corridorPlan(l){
     if(!ok)section(m)
   }
   section(total-2220);
-  return {streets,highways,sign}
+  const crossings=[];
+  for(let ref=3360;ref<total-3100;ref+=3920){
+    const seed=key(ref+43);
+    if(seed%100>=46)continue;
+    const m=pos(ref);
+    if(highways.some(h=>m>h.start-330&&m<h.end+330))continue;
+    if([-380,-180,0,180,380].some(delta=>{
+      const {level,p}=settlement(ref+delta);
+      return level>0||[2,3,9].includes(terrain(p.x,p.y))||shoreValue(p.x,p.y)<2.6
+    }))continue;
+    const code=(seed&8?'G':'S')+(11+(seed>>>4)%88);
+    crossings.push({m,ref,seed,code,side:sign*(seed&1?1:-1)})
+  }
+  return {streets,highways,sign,crossings}
 }
 function motorwayOffset(h,m){
   const along=h.sign>0?m-h.start:h.end-m;
@@ -183,5 +225,57 @@ function motorwaySign(p,h,e,at){
     label(hub?'互通立交    ↑   '+h.names[1]:'出口 '+e.value+'     1 km',-.3,top+3.64,1.1,15.4);
     label(side*h.sign>0?'↗':'↖',7.7,top+3.12,2.69,2.8)
   }
+  ctx.restore()
+}
+
+// A divided expressway crosses above both tracks. Two decks share a pier
+// line, with road traffic on top and a shaded soffit below the beams.
+function expressBridge(site,point,position){
+  const z=site.m-position-10;
+  if(z+21<1)return;
+  const p=point(max(1,z)),q=point(z+21);
+  const h=9.1,edge=(a,u,v)=>[a.x+(u-spacing*.5)*a.s,a.y-v*a.s];
+  const strip=(a,b,u,v,color)=>shape([...edge(a,-230,u),...edge(a,230,u),...edge(b,230,v),...edge(b,-230,v)],color);
+  strip(p,q,.05,.05,'#14273748');
+  for(const r of [q,p]){
+    if(r.z<=1.01)continue;
+    for(const side of [-1,1])for(let i=0;i<6;i++){
+      const off=side*(13+i*32);
+      const col=(x1,x2,y1,y2,c)=>shape([...edge(r,off+x1,y1),...edge(r,off+x2,y1),...edge(r,off+x2,y2),...edge(r,off+x1,y2)],c);
+      col(-1,1,0,h,'#858b89');col(-.94,.26,0,h,'#bfc1b7');col(-1.36,1.36,0,.7,'#767e7f');
+      shape([...edge(r,off-1,h-2.3),...edge(r,off+1,h-2.3),...edge(r,off+3.3,h),...edge(r,off-3.3,h)],'#a3a8a1');
+      col(-3.4,3.4,h-.48,h,'#747c7e')
+    }
+  }
+  for(const [r,dir] of [[q,-1],[p,1]]){
+    if(r===p){
+      strip(p,q,h,h,'#3b454e');
+      for(let k=0;k<=6;k++){
+        const u=z+k*3.5;
+        if(u>1)strip(point(u),point(u),h,h+.31,'#263640')
+      }
+    }
+    if(r.z<=1.01)continue;
+    const travel=trip.life.time*(dir>0?32:27)+site.seed%49;
+    for(let i=Math.floor((travel-195)/39);i*39<travel+195;i++){
+      const k=(i%41+41)%41,x=r.x+(dir*(travel-i*39+7*Math.sin(i*53))-spacing*.5)*r.s;
+      if(x<-r.s*5||x>view.width+r.s*5)continue;
+      profileCar(x,r.y-(h+1.38)*r.s,r.s,dir,k)
+    }
+    strip(r,r,h,h+1.14,'#90999c');strip(r,r,h+.22,h+.59,'#626e72');
+    strip(r,r,h+1.14,h+1.63,'#d8d9cb');strip(r,r,h+2.29,h+2.39,'#384d5a');
+    for(let k=-70;k<=70;k++){
+      const [x,y]=edge(r,k*2.9,h+2.32);
+      box(x,y,max(1,r.s*.073),.72*r.s,'#425566');
+      if(k%2===0)box(x,y+.91*r.s,.82*r.s,.22*r.s,'#f2bc49')
+    }
+  }
+  if(z<1)return;
+  ctx.save();ctx.translate(...edge(p,site.side*5.6,h+1.02));ctx.scale(p.s,p.s);
+  const rect=(u,v,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(u,v,w,h)};
+  rect(-5,-1.55,10,3,'#173c39');rect(-4.9,-1.44,9.8,2.77,'#f1f5ed');
+  rect(-4.78,-1.32,9.56,2.53,'#006b54');rect(-4.44,-1,3.38,.38,'#ba3c33');
+  ctx.font='bold 1.27px "Microsoft YaHei",sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff';
+  ctx.fillText(site.code,-2.76,.69,3.3);ctx.fillText('高速公路',1.8,.42,5.15);
   ctx.restore()
 }

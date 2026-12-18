@@ -163,17 +163,37 @@ function platform(p,q,j,id,people,origin,point){
 function forecast(l,roll=Math.random){
   const lengths=l.lengths,events=[
     ['雨',lengths[0]*.28+lengths[1]+lengths[7]+lengths[3]*.5+lengths[8]*.4+lengths[9]*.44],
-    ['雪',lengths[6]*2],['沙尘暴',lengths[5]*1.75],['雾',lengths[2]+lengths[4]*1.3]
+    ['雪',lengths[6]*1.46],['暴风雪',lengths[6]*.54],['沙尘暴',lengths[5]*1.75],['雾',lengths[2]+lengths[4]*1.3]
   ];
   if(roll()<.48)return '晴';
   let draw=roll()*events.reduce((n,e)=>n+e[1],0);
   return events.find(([,weight])=>(draw-=weight)<0)?.[0]||'晴'
 }
-const skies=['晴','雨','雪','雾','沙尘暴'];
+const skies=['晴','雨','雪','雾','沙尘暴','暴风雪'];
+function freezing(l,d){
+  const p=l.points[sceneIndex(l,d)],pos=along(l,d);
+  return p.t===6||!!coldField[cell(pos.x,pos.y)]||!!coldField[cell(p.x,p.y)]
+}
+// Convert rain into snow on the approach so neither wipers nor rain sound
+// persist beyond a climate boundary, even during a long weather transition.
+function snowBoundary(l,d){
+  if(freezing(l,d))return 1;
+  let closest=.34;
+  for(let k=sceneIndex(l,d);k>=0&&d-l.points[k].len<.34;k--){
+    const p=l.points[k];
+    if(p.t===6||coldField[cell(p.x,p.y)])closest=min(closest,max(0,d-(l.points[k+1]?.len??p.len)))
+  }
+  for(let k=sceneIndex(l,d)+1;k<l.points.length&&l.points[k].len-d<closest;k++){
+    const p=l.points[k];
+    if(p.t===6||coldField[cell(p.x,p.y)])closest=p.len-d
+  }
+  return 1-smooth((closest-.05)/.29)
+}
 function weatherAt(d,roll=Math.random){
+  if(freezing(trip.l,d))return roll()<.48?'晴':roll()<.73?'雪':'暴风雪';
   const weights=Array(terrainNames.length).fill(0);
   for(let k=-5;k<=15;k++){
-    const t=atRoute(trip.l,clamp(d+.12*k,0,trip.l.len)).t;
+    const p=atRoute(trip.l,clamp(d+.12*k,0,trip.l.len)),t=isIce(p.x,p.y)?6:p.t;
     weights[t]+=1-abs(k-4)/15
   }
   return forecast({lengths:weights},roll)
@@ -194,10 +214,14 @@ function changeWeather(next,seconds=10){
   sky.from=sky.mix.slice();sky.target=next;sky.start=trip.clock;sky.duration=seconds
 }
 function weatherLevel(name){
-  return trip.sky?.mix[skies.indexOf(name)]??Number(trip.weather===name)
+  const sky=trip.sky,mix=sky?.mix;
+  if(!mix)return Number(trip.weather===name);
+  const phase=(sky.cold||0)*mix[1];
+  return (mix[skies.indexOf(name)]||0)+(name==='雨'?-phase:name==='雪'?phase:0)
 }
 function updateWeather(dt){
   const sky=trip.sky;
+  sky.cold=snowBoundary(trip.l,trip.d);
   sky.phase+=dt*(1+trip.v*.003);
   if(sky.duration){
     const f=smooth((trip.clock-sky.start)/sky.duration);
@@ -210,32 +234,36 @@ function updateWeather(dt){
     sky.distance=trip.d+1.4+Math.random()*2.2;
     sky.after=trip.clock+15+Math.random()*9
   }
-  const title=sky.duration?trip.weather+' → '+sky.target:trip.weather;
+  const show=w=>w==='雨'&&sky.cold>.5?'雪':w;
+  const title=sky.duration&&show(trip.weather)!==show(sky.target)?show(trip.weather)+' → '+show(sky.target):show(trip.weather);
   $('#trip small').textContent=title+' · 候车 '+trip.crowdA.length+' 人'
 }
 function atmosphere(w,h,horizon,cover){
   for(let i=1;i<skies.length;i++){
-    const opacity=trip.sky.mix[i]*(1-cover);
+    const opacity=weatherLevel(skies[i])*(1-cover);
     if(opacity>.001)weatherLayer(w,h,horizon,skies[i],opacity)
   }
 }
 function weatherLayer(w,h,horizon,weather,opacity){
   const {clock}=trip;
 
-  const snow=weather==='雪',sand=weather==='沙尘暴',fog=weather==='雾',rain=weather==='雨';
+  const storm=weather==='暴风雪',snow=weather==='雪',sand=weather==='沙尘暴',fog=weather==='雾',rain=weather==='雨';
   ctx.save();ctx.globalAlpha=opacity;
-  const shades=rain?['#223849be','#647f918f','#213f5326']:sand?['#b47c41eb','#e1ac67e8','#b877374c']:
+  const shades=storm?['#576c85ec','#e2ebf5f8','#c0d6e388']:rain?['#223849be','#647f918f','#213f5326']:sand?['#b47c41eb','#e1ac67e8','#b877374c']:
     fog?['#b4c4cde0','#d9e1e6f2','#d2dce040']:['#7f98abd9','#cddae4bd','#dde8f050'];
   const g=ctx.createLinearGradient(0,0,0,h);
   g.addColorStop(0,shades[0]);g.addColorStop(sat(horizon/h),shades[1]);g.addColorStop(.85,shades[2]);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   if(!fog){
     const r=random(state.seed^4823);
-    for(let i=0;i<(sand?560:rain?340:230);i++){
+    for(let i=0;i<(storm?850:sand?560:rain?340:230);i++){
       const a=.34+r()*.86,dx=r(),dy=r(),f=trip.sky.phase*a;
-      const x=w*((dx+f*(sand?1.1:.11)+.015*Math.sin(clock+dy*26)+1)%1);
-      const y=h*((dy+f*(rain?1.27:snow?.17:.09))%1);
-      if(snow){
+      const x=w*((dx+f*(storm?.64:sand?1.1:.11)+.015*Math.sin(clock+dy*26)+1)%1);
+      const y=h*((dy+f*(storm?.35:rain?1.27:snow?.17:.09))%1);
+      if(storm){
+        const gust=.75+.23*Math.sin(clock*2.4+dy*8);
+        shape([x,y,x+a*19*gust,y+a*8],i%3?'#f7fdff9e':'#ffffffed',true,a*1.65)
+      }else if(snow){
         ctx.fillStyle='#fcffffd8';ctx.beginPath();ctx.arc(x,y,a*2.24,0,7);ctx.fill()
       }else{
         shape([x,y,x+(sand?32:4)*a,y+(sand?1:19)*a],sand?'#ffe0a742':'#d6ecff89',true,a*1.23)

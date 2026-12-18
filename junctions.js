@@ -99,3 +99,53 @@ function platformBoard(text,x,y,width,swap){
   ctx.save();ctx.translate(x+width/2,y);if(swap)ctx.scale(-1,1);
   ctx.textAlign='center';ctx.fillText(text,0,0,width);ctx.restore()
 }
+
+// The train follows the surveyed path. Draw the third arm going away from
+// the common toe, or coming in from the side on a trailing movement.
+function forkAxis(f,d){
+  return (f.side>0?0:-spacing)+f.side*(.00128*d*d+7*smooth(d/165))
+}
+function countrySwitch(f,m,point,position,j){
+  const sense=f.forward?1:-1,d=(m-f.m)*sense,side=f.side;
+  if(d>=-2&&d<=540){
+    const at=t=>projectSide(point(m-position+t),forkAxis(f,max(0,d+t*sense)));
+    const a=at(0),b=at(3.07);
+    if(d>4){
+      for(const h of [5.8,6.52])shape([a.x,a.y-h*a.s,b.x,b.y-h*b.s],'#34464f',true,max(.62,.033*a.s));
+      if(j%10===0){
+        const x=a.x+side*3.3*a.s,y=a.y-7.1*a.s;
+        box(x,y,.16*a.s,7.1*a.s,'#485762');
+        shape([x,y+.3*a.s,a.x,y+.56*a.s,x,y+1.83*a.s],'#405157',true,max(.7,a.s*.065))
+      }
+    }
+  }
+  if(j===round((f.m-68)/3)){
+    const k=f.forward?side:-side;
+    const p=projectSide(point(m-position),k*7.45-spacing/2);
+    ctx.save();ctx.translate(p.x,p.y);ctx.scale(p.s,p.s);
+    const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+    for(const x of [-2.5,2.5]){
+      rect(x-.09,-5.4,.18,5.4,'#394851');rect(x-.08,-5.4,.07,5.4,'#a6b4b4')
+    }
+    rect(-3.55,-5.77,7.1,3.54,'#153548');rect(-3.46,-5.68,6.92,3.36,'#f5f3dc');
+    rect(-3.37,-5.59,6.74,3.18,'#135368');rect(-3.37,-5.59,6.74,1.35,'#0b374a');
+    ctx.textAlign='center';ctx.fillStyle='#ffe4a0';ctx.font='bold .91px "Microsoft YaHei",sans-serif';
+    ctx.fillText(f.name+' · '+f.move,0,-4.56,6.2);
+    ctx.font='bold 1.02px "Microsoft YaHei",sans-serif';ctx.fillStyle='#fff';
+    ctx.fillText('↑  '+towns[trip.l.b].name+'方向',0,-2.97,6.23);
+    rect(-3.24,-2.12,6.48,1.22,'#ede7cc');ctx.fillStyle='#183d4d';
+    ctx.font='bold .8px "Microsoft YaHei",sans-serif';
+    ctx.fillText((side>0?'右':'左')+(f.forward?'岔  ':'线来向  ')+f.dest,0,-1.23,6.05);
+    ctx.restore()
+  }
+  if(j===round((f.m-29)/3)){
+    const p=projectSide(point(m-position),3.38);
+    const {x,y,s}=p;
+    box(x-.11*s,y-5.7*s,.22*s,5.7*s,'#425665');
+    box(x-.62*s,y-6.4*s,1.24*s,2.78*s,'#1b2c31');
+    for(let i=0;i<3;i++)disk(x,y-(5.99-i*.94)*s,.32*s,i===0?'#67ffb2':i===1&&f.move==='转线'?'#ffda4c':'#0b1418');
+    box(x-.53*s,y-3.34*s,1.06*s,.85*s,'#fbe4a2');
+    ctx.save();ctx.textAlign='center';ctx.fillStyle='#1a3038';ctx.font='bold '+.61*s+'px sans-serif';
+    ctx.fillText(String(-f.id).padStart(2,'0'),x,y-2.68*s);ctx.restore()
+  }
+}

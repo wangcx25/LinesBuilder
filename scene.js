@@ -137,6 +137,8 @@ function prepareScene(){
   enterWeather();
   trip.traffic=timetable(l);
   trip.works=structures(l,gradeProfile(l),trip.traffic);trip.grade=trip.works.grade;
+  trip.forks=(l.forks||[]).map(f=>({...f,m:f.d*OPTICAL}));
+  for(const f of trip.forks)trip.works.flatten(f.m-490,f.m+490,145);
   trip.fields=surroundings(l);
   trip.crowdA=crowd(l.a,l);trip.crowdB=crowd(l.b,l);
   // Also render towns passed without a scheduled stop.
@@ -173,6 +175,14 @@ function prepareScene(){
   for(let m=0;m<Math.ceil(l.len*OPTICAL/10)+2;m++){
     let h=direction(l,m*10/OPTICAL),last=angles.at(-1)??h;
     angles.push(last+Math.atan2(Math.sin(h-last),Math.cos(h-last)))
+  }
+  // Concentrate part of the heading change at the turnout, easing the
+  // curvature back to the surveyed heading on either side.
+  for(const f of trip.forks)if(f.turn){
+    for(let k=max(0,Math.floor(f.m/10)-65);k<min(angles.length,f.m/10+65);k++){
+      const d=k*10-f.m;
+      angles[k]+=f.turn*.155*(smooth((d+115)/230)-smooth((d+630)/1260))
+    }
   }
   trip.bends=angles
 }
@@ -222,6 +232,8 @@ function drawDrive(){
   skyline(w,h,F,rows[limitZ],theta+yaw);
   const waterRow=shoreRenderer(l,position,w,rows[limitZ],F);
   const frameLife=lifeFrame(position,point),rapid=motorwayFrame(position);
+  const bridges=trip.corridor.crossings.filter(b=>b.m>position-12&&b.m<position+limitZ);
+  const forks=trip.forks.filter(f=>abs(f.m-position)<limitZ+670);
   const indexAt=z=>sceneIndex(l,(position+z)/OPTICAL);
   let terrainAt=z=>l.points[indexAt(z)].t;
   let remain=(l.len-d)*OPTICAL;
@@ -262,6 +274,10 @@ function drawDrive(){
       ctx.globalAlpha=.74;
       ctx.drawImage(gravel,0,screen,640,1,x+left*s,y,(right-left)*s,1);
       ctx.globalAlpha=1
+    }
+    for(const f of forks){
+      const delta=(m-f.m)*(f.forward?1:-1);
+      if(delta>0&&delta<540)offsets.unshift(forkAxis(f,delta))
     }
     for(const lateral of offsets){
       const center=x+lateral*s;
@@ -422,10 +438,13 @@ function drawDrive(){
     const actors=frameLife.actors.get(j);
     const overWater=t===3||t===9;
     const fastRoad=rapid.roads.find(h=>m>=h.start&&m<h.end);
+    const fork=forks.find(f=>abs(m-f.m)<560);
+    const roadBridge=bridges.find(b=>round((b.m+10)/3)===j);
     const viaduct=yard.home.elevated&&flyHeight(yard.distance)>.25;
     const clipped=viaduct||(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
     if(clipped){ctx.save();ctx.clip(outsideRail,'evenodd')}
-    if(t!==3&&t!==9){
+    const clearSpan=bridges.some(b=>abs(b.m-m)<23);
+    if(t!==3&&t!==9&&!fork&&!clearSpan){
       const bands=trip.fields[indexAt(z)];
       if(j%5===0&&!fastRoad){
         backRow(p,1,bands.right,hood,j);backRow(p,-1,bands.left,hood,j)
@@ -439,6 +458,18 @@ function drawDrive(){
       }
       if(!fastRoad&&!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
     }
+    if(fork){
+      // Leave an open sight line along the third track.
+      if(j%6===0)for(const side of [-1,1]){
+        const u=side*(32+noise(j,side,7)*32),d=(m-fork.m)*(fork.forward?1:-1);
+        if(d>0&&abs(u-forkAxis(fork,d))<28||trip.fields[indexAt(z)][side===1?'right':'left'][1].water<1)continue;
+        const size=(8+noise(side,j,2)*6)*s;
+        if(t===6)ctx.drawImage(scenery.fir,x+u*s-size*.33,y-size,.66*size,size);
+        else if(t!==5)ctx.drawImage(scenery.atlas.woods[j%4],x+u*s-size*1.8,y-size,size*3.6,size)
+      }
+      countrySwitch(fork,m,point,position,j)
+    }
+    if(roadBridge)expressBridge(roadBridge,point,position);
     if(yard.home.leads.length&&m<trip.traffic.total){
       if(yard.distance>395&&yard.distance<1260&&j%8===0){
         for(const side of [-1,1]){
@@ -455,7 +486,7 @@ function drawDrive(){
       if(clipped)ctx.restore();
       bridgeFurniture(rail,point(z+3.05),m,j);
     }else{
-      for(let side of [-1,1]){
+      if(!fork&&!clearSpan)for(let side of [-1,1]){
         const off=roadside(m,side);
         const sideP=projectSide(p,off),sideQ=projectSide(groundPoint(z+3.04),roadside(m+3.04,side));
         const x=sideP.x;
@@ -517,7 +548,7 @@ function drawDrive(){
         }
       }
       if(clipped)ctx.restore();
-      if(j%10===0&&!station&&(!yard.home.leads.length||yard.distance>1260)&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
+      if(j%10===0&&(!fork||abs(fork.m-m)>210)&&!station&&(!yard.home.leads.length||yard.distance>1260)&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
     }
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1

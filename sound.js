@@ -112,7 +112,7 @@ const soundscape=(()=>{
     glide(motor.gain,.014+.04*k+(trip.power?.034:0));glide(hum.gain,.011+.016*k);
     glide(roll.filter.frequency,106+180*k);
     glide(roll.gain,Math.sqrt(k)*(tunnel?.56:bridge?.44:.31));
-    glide(air.gain,k*(tunnel?.19:.114));
+    glide(air.gain,k*(tunnel?.19:.114)+(tunnel?0:weatherLevel('暴风雪')*(.19+.057*Math.sin(trip.clock*2.4))));
     glide(brakes.gain,trip.brake&&v>2?.089:0);
     glide(rain.gain,tunnel?0:.043*weatherLevel('雨'));
     if(v<2)nextJoint=now+.06;
@@ -176,6 +176,9 @@ const soundscape=(()=>{
       case 'built':
         for(let k=0;k<3;k++)joint(at+k*.17,false,true,.52,fx);
         bells([293.66,369.99,440,587.33]);break;
+      case 'points':
+        joint(at,false,true,.8);joint(at+.195,false,false,.64);
+        burst(1820,at+.044,.15,.19,cab);break;
       case 'arrive':bells([659.26,523.25,587.33,392]);break;
       case 'depart':bells([392,523.25,659.26]);burst(1690,at+.2,.66,.16);break;
       case 'horn':

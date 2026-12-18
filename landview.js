@@ -36,8 +36,8 @@ function surroundings(l){
     };
     const color=[0,0,0];
     for(let i=-4;i<=4;i++){
-      const type=atRoute(l,p.len+i*.04).t;
-      const rgb=landRGB[[3,9].includes(type)?0:type===2?p.t:type];
+      const q=atRoute(l,p.len+i*.04),type=q.t;
+      const rgb=landRGB[isIce(q.x,q.y)?6:[3,9].includes(type)?0:type===2?p.t:type];
       for(let c=0;c<3;c++)color[c]+=rgb[c]*(5-abs(i))/25
     }
     return {left:side(-1),right:side(1),color}
@@ -97,9 +97,10 @@ function skyline(w,h,F,horizon,theta){
       const rock=sat((z-520)/660),snow=sat((z-1490)/510+(grain-.5)*.67);
       const light=clamp(.85+(elevation[idx+1]-elevation[idx-1]+elevation[idx+MW]-elevation[idx-MW])*.0015+(grain-.5)*.64,.44,1.28);
       const fog=.18+.76*sat(r/172);
+      const tone=k=>landRGB[iceField[k]?6:land[k]];
       const rgb=(c,stone,ice,sky)=>{
-        const v1=blend(landRGB[land[idx]][c],landRGB[land[idx+1]][c],u);
-        const v2=blend(landRGB[land[idx+MW]][c],landRGB[land[idx+MW+1]][c],u);
+        const v1=blend(tone(idx)[c],tone(idx+1)[c],u);
+        const v2=blend(tone(idx+MW)[c],tone(idx+MW+1)[c],u);
         const field=blend(v1,v2,v)*.69;
         return blend(blend(blend(field,stone,rock),ice,snow)*light,sky,fog)
       };

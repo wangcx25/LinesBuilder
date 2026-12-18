@@ -46,10 +46,11 @@ function drawLocator(){
     if(Number.isFinite(end))c.lineTo(X(pos.x),Y(pos.y));
     c.strokeStyle=color;c.lineWidth=width;c.stroke()
   }
-  for(const t of tracks){trace(t,'#081c2bcc',3.2);trace(t,'#dedbc9',1.35)}
+  for(const t of allRails()){trace(t,'#081c2bcc',3.2);trace(t,'#dedbc9',1.35)}
   for(const t of legs)trace(t,'#132834',5.8);
   for(let i=0;i<legs.length;i++)trace(legs[i],i<index?'#65ecd5':'#ffca54',3.25);
   trace(l,'#ffca54',3.25);trace(l,'#65ecd5',3.25,d);
+  for(const a of switches)switchMarker(c,X(a.x),Y(a.y),5.5,l.forks?.some(f=>f.id===a.id));
   const u=X(pos.x),v=Y(pos.y);
   const stops=new Set(legs.flatMap(a=>[a.a,a.b])),used=[[u-12,v-12,u+12,v+12]];
   const priority=t=>t.id===l.b?3:t.id===l.a?2:stops.has(t.id)?1:0;

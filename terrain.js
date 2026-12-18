@@ -13,6 +13,8 @@ function setExtent(count,generation=5){
 setExtent(20);
 const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原','辽阔草原','海岸群岛'];
 const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地','草原','跨海桥'];
+let iceField,coldField;
+const isIce=(x,y)=>!!iceField?.[cell(x,y)];
 let towns,land,water,world,glints,noiseGrid,elevation,moisture,regionName;
 const cell=(x,y)=>round(x)+PX+(round(y)+PY)*MW;
 const terrain=(x,y)=>land[cell(x,y)]||0;
@@ -64,6 +66,7 @@ function drainage(kind,difficulty){
 }
 function landscape(kind,difficulty){
   const n=MW*MH;
+  iceField=new Uint8Array(n);coldField=new Uint8Array(n);
   land=new Uint8Array(n);water=new Float32Array(n).fill(52);
   elevation=new Float32Array(n);moisture=new Float32Array(n);
   drainage(kind,difficulty);
@@ -95,7 +98,11 @@ function landscape(kind,difficulty){
       d=u>540?shore:min(d,shore)
     }
     water[i]=d;
-    if(d<0){land[i]=3;continue}
+    // Extend the surrounding tundra climate across inland water. Keep the
+    // hydrological class and the construction price independent of the ice.
+    const latitude=(flip?H-y:y)/H+(noise(x+173,y,92)-.5)*.33+(g-.5)*.067;
+    coldField[i]=Number(latitude<frozen);
+    if(d<0){land[i]=3;iceField[i]=coldField[i];continue}
     let u=x*cs-y*sn+58*noise(x,y,73)+15*g+4*f;
     let v=x*sn+y*cs+43*noise(y,x,55);
     let belt=.65*noise(u,v,155)+.35*noise(x-355,y,88)+bias;
@@ -113,7 +120,6 @@ function landscape(kind,difficulty){
     elevation[i]=z;
     let moist=.55*noise(x-89,y,34)+.29*noise(x,y-89,13)+.16*f;
     moisture[i]=moist;
-    const latitude=(flip?H-y:y)/H+(noise(x+173,y,92)-.5)*.33+(g-.5)*.067;
     const arid=(flip?x:W-x)/W+(noise(x,y+422,93)-.5)*.38+(g-.5)*.054;
     land[i]=z>875?2:latitude<frozen?6:arid<climatic&&d>7?5:
       d<10&&moist>.555?7:z>325?4:kind>=5&&moist<(kind===5?.72:.48)?8:moist>.535?1:0;
@@ -239,7 +245,13 @@ function renderWorld(){
         if(d>-2.2&&ripple>.5){r+=58;g+=38;b+=17}
       }
       if(d>-.6){r+=62;g+=41;b+=29}
-      if(rng()<.004)glints.push([x-PX,y-PY,rng()*6])
+      if(iceField[i]){
+        const grain=noise(x,y,6)*22+noise(x,y,22)*14;
+        const crack=abs(noise(x,y,9)-.49)<.028?19:0;
+        r=96+grain+shoal*51-crack;g=171+grain+shoal*29-crack;b=202+grain+shoal*15;
+        if(d>-.9){r=221;g=242;b=248}
+      }
+      if(rng()<.004){const phase=rng()*6;if(!iceField[i])glints.push([x-PX,y-PY,phase])}
     }else{
       let forest=sat((f-.42)*5.5+sat(h/450)*.25);
       let stone=sat((h-720)/510+slope*.25);

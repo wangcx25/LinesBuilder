@@ -2,7 +2,7 @@
 const spacing=4.6;
 // Station capacity follows the number of distinct destinations, even at a small town.
 function stationSize(id){
-  const degree=new Set(tracks.filter(t=>t.a===id||t.b===id).map(t=>t.a===id?t.b:t.a)).size;
+  const degree=new Set(allRails().filter(t=>t.a===id||t.b===id).map(t=>t.a===id?t.b:t.a)).size;
   const count=degree>=6?4:degree>=4?3:degree>=2?2:1;
   return {degree,count,extent:[0,81,108,135,156][count]}
 }
@@ -22,7 +22,9 @@ function junction(l,id){
   const home=towns[id],back=id===l.b;
   const incoming=direction(l,back?l.len:0)+(back?Math.PI:0);
   const branches=[];
-  for(const line of tracks){
+  const shared=edge=>l.pieces?.some(p=>p.rail===edge.rail&&(p.a===id||p.b===id));
+  for(const line of stationLinks(id)){
+    if(line.pieces?.some(shared))continue;
     if(line.a!==id&&line.b!==id)continue;
     const other=line.a===id?line.b:line.a;
     if(other===l.a||other===l.b)continue;
@@ -55,7 +57,7 @@ function junction(l,id){
     return !line.points.some(p=>[2,3,9].includes(p.t)&&(line.a===id?p.len:line.len-p.len)*OPTICAL<1730)
   };
   const gradeSeparated=reach>=1570&&routeKey(id,id,113)%5<3&&
-    tracks.filter(t=>t.a===id||t.b===id).every(canClimb);
+    stationLinks(id).filter(t=>t.a===id||t.b===id).every(canClimb);
   const elevated=!!main&&gradeSeparated;
   const reserve=ordered.length?min(reach,1510):0;
   for(const b of ordered){

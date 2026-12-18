@@ -57,22 +57,39 @@ function shoreRenderer(l,position,w,horizon,focus){
       const mid=(a+b)/2/cellMetres;
       const sea=terrain(f.x+mid*f.dx,f.y+mid*f.dy)===9;
       const u=x+a*s,v=x+b*s,span=v-u;
+      const ice=!sea&&isIce(f.x+mid*f.dx,f.y+mid*f.dy);
       const wave=noise(m,13,1.8),shine=noise(m,31,3.6);
-      box(u,y,span+1,1,sea?'#237b9b':'#3889a1');
+      box(u,y,span+1,1,ice?'#9bcbdc':sea?'#237b9b':'#3889a1');
       ctx.globalAlpha=.065+wave*.105;
       ctx.drawImage(gravel,0,screen,640,1,u,y,span+1,1);ctx.globalAlpha=1;
+      if(ice){
+        // Wind-swept snow streaks and thin fractures fixed to the surface.
+        const grain=noise(m,24,3.2),dir=grain>.54?1:-1;
+        const x0=u+span*noise(m,33,13);
+        box(u,y,span,1,'rgba(222,244,253,'+(.08+.41*grain)+')');
+        if(grain>.5)box(x0,y,min(v-x0,(grain-.5)*s*18),1,'#e6faffaa');
+        for(let k=0;k<3;k++){
+          const xx=x+s*(13*Math.sin(m*.027+k*13)+2*noise(m,k,2)+k*41-38);
+          if(xx<u+2||xx>v-3)continue;
+          box(xx,y,max(1,s*.04),1,'#588ca574');box(xx+dir,y,1,1,'#ffffff98')
+        }
+      }
       if(y<horizon+48)box(u,y,span+1,1,'rgba(184,220,223,'+(.45*sat(1-(y-horizon)/48))+')');
       for(const [edge,dir] of [[u,1],[v,-1]]){
         if(edge<-1||edge>w+1)continue;
         const foam=min(span*.46,.74+s*.2);
         const sand=foam*(2.1+noise(m,dir*11,6));
+        if(ice){
+          box(edge-dir*sand,y,dir*sand*1.5,1,'#e5f5fa');
+          box(edge+dir*foam*.5,y,dir*foam*.66,1,'#77a9c2');continue
+        }
         box(edge-dir*sand,y,dir*sand,1,'#a19669');
         box(edge-dir*sand*1.66,y,dir*sand*.62,1,'#5e7745');
         box(edge,y,dir*foam,1,'#c3dacf');
         box(edge-dir*foam,y,dir*foam,1,'#b5aa78');
         box(edge+dir*foam,y,dir*foam*2,1,'#65aaa86b')
       }
-      if(shine>.58&&span>12){
+      if(!ice&&shine>.58&&span>12){
         const len=min(span*.2,1.7*s+1);
         box(u+noise(m,5,1)*(span-len),y,len,1,'#c9f3f492')
       }
@@ -88,7 +105,9 @@ function alignBoats(l,boats){
       const reach=b.kind?160:245,margin=b.kind?27:12;
       for(const [a,c] of waterCuts(f,side>0?20:-reach,side>0?reach:-20)){
         if(c-a<margin*2)continue;
-        b.side=side;b.off=abs(clamp(b.off*side,a+margin,c-margin))-spacing/2;return true
+        const offset=clamp(b.off*side,a+margin,c-margin);
+        if([-margin,0,margin].some(dx=>isIce(f.x+f.dx*(offset+dx)/cellMetres,f.y+f.dy*(offset+dx)/cellMetres)))continue;
+        b.side=side;b.off=abs(offset)-spacing/2;return true
       }
     }
     return false
