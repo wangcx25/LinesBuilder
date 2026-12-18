@@ -26,8 +26,7 @@ function platformEnd(id,targets){
   const dx=sign*Math.cos(axis),dy=sign*Math.sin(axis);
   return {id,axis,sign,heading,letter:sign>0?'A':'B',dx,dy,x:t.x+stationHalf*dx,y:t.y+stationHalf*dy}
 }
-// Deform only the station throat. Preserve the survey grid so that a saved
-// junction index on a parent (including a branch) still identifies its site.
+// v0.12 import only. Recreate the old positions before converting switch indices.
 function alignThroat(points,end,fromStart){
   if(!end)return;
   const t=towns[end.id],step=fromStart?1:-1,start=fromStart?0:points.length-1;
@@ -57,9 +56,9 @@ function refreshRails(){
   state.axes??={};
   tracks=state.lines.map((s,k)=>{
     s.order??=k+1;
-    const l=survey(s.a,s.b,s.nodes);rememberEnds(l);return l
+    const l=restoreRail(s,k);rememberEnds(l);return l
   });
-  rebuildNetwork();
+  rebuildNetwork();state.alignment=13;
   for(const id of state.stations)state.axes[id]??=suggestedAxis(id)
 }
 // A station's role is a property of the outward physical track. Services
@@ -122,11 +121,6 @@ function endsInfo(id){
     return '<div><b>'+(sign>0?'A':'B')+'端 · '+compass(axis+(sign<0?Math.PI:0))+'</b><section>'+(names.join('')||'空闲')+'</section></div>'
   });
   return '<div class="endsInfo">'+rows.join('')+'</div>'
-}
-function stationProblem(l){
-  if(l.nodes.some(p=>[l.a,l.b].some(id=>id>=0&&Math.hypot(towns[id].x-p.x,towns[id].y-p.y)<stationHalf+1)))
-    return '途经点离站场太近，请拖到距站中心 700 米以外';
-  return ''
 }
 function stationMark(c,x,y,size,axis,focus,selected,mini=false){
   const h=mini?2:clamp(size*.51,4,8),ink='#112e39',fill=focus?'#ffcc57':'#ecf6df';

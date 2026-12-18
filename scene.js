@@ -277,6 +277,7 @@ function drawDrive(){
     }
     for(const f of forks){
       const delta=(m-f.m)*(f.forward?1:-1);
+      if(abs(delta)<switchLength)offsets.unshift(loopAxis(f,delta));
       if(delta>0&&delta<540)offsets.unshift(forkAxis(f,delta))
     }
     for(const lateral of offsets){
@@ -358,6 +359,10 @@ function drawDrive(){
       pts.push(back.x+side*5.81*back.s,back.y-ht*back.s);
       shape(pts,ht<1?'#ccac6599':'#121d25',true,1.6)
     }
+    for(let k=Math.floor((position+z1)/3);k*3>position+z0-3;k--){
+      const z=max(z0,k*3-position),end=min(z1,k*3-position+3);
+      if(z<end)contactGrid(point(z),point(end),position+z,position+end,yardAt(position+z),null,false,true)
+    }
     if(a-position>near){
       let {x,y,s}=front;
       // Mask only the bore. The forested bluff grows in perspective around it.
@@ -396,23 +401,6 @@ function drawDrive(){
   }
   const spans=trip.spans.filter(s=>s.b>position+near&&s.a<position+limitZ).reverse();
   let portals=0;
-  const mast=[null,null];
-  function drawPost(p,side){
-    const {x,y,s}=p,u=x+s*3.25*side,top=y-s*7.1;
-    ctx.fillStyle='#4f5457';ctx.fillRect(u-.09*s,top,.18*s,7.1*s);
-    ctx.fillStyle='#a4ada9';ctx.fillRect(u-.095*s,top,.055*s,7.1*s);
-    for(let j=0;j<9;j++)box(u-.06*s,top+(.45+j*.74)*s,.1*s,.44*s,'#353e3f');
-    shape([u,top+.46*s,x-.36*s*side,top+.7*s,u,top+2.04*s],'#3d4749',true,max(.75,s*.041));
-    if(mast[side]){
-      let prev=mast[side];
-      for(let h of [5.55,6.46]){
-        ctx.beginPath();ctx.moveTo(prev.x,prev.y-prev.s*h);
-        ctx.quadraticCurveTo((prev.x+x)*.5,(prev.y+y-(prev.s+s)*h)*.5+(h>6?.32:0)*s,x,y-h*s);
-        ctx.strokeStyle='#2c3840';ctx.lineWidth=1.25;ctx.stroke()
-      }
-    }
-    mast[side]=p
-  }
   // Lower scenery can project into the deck footprint when the cab is high.
   // Clip it against the actual projected edges, including bends and crests.
   const outsideRail=new Path2D();
@@ -428,7 +416,7 @@ function drawDrive(){
   outsideRail.closePath();
   for(let j=Math.floor((position+limitZ)/3);j*3>position+near;j--){
     let z=j*3-position;
-    while(portals<spans.length&&z<spans[portals].a-position){ctx.globalAlpha=1;bore(spans[portals++]);mast[1]=null}
+    while(portals<spans.length&&z<spans[portals].a-position){ctx.globalAlpha=1;bore(spans[portals++])}
     let t=terrainAt(z);if(t===2)continue;
     const rail=point(z);
     let p=groundPoint(z),{x,y,s}=p;
@@ -548,14 +536,12 @@ function drawDrive(){
         }
       }
       if(clipped)ctx.restore();
-      if(j%10===0&&(!fork||abs(fork.m-m)>210)&&!station&&(!yard.home.leads.length||yard.distance>1260)&&yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8)&&!(yardAt(m).distance<570&&yardAt(m).home.branches.length))drawPost(rail,1)
     }
+    const supports=j%10===0&&!station&&!clearSpan&&(!fork||abs(m-fork.m+switchLength+68)>25)&&(!yard.home.leads.length||yard.distance>1260)&&
+      yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8);
+    contactGrid(rail,point(z+3),m,m+3,yard,fork,supports);
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);
     ctx.globalAlpha=1
-  }
-  if(mast[1]&&!tunnel&&mast[1].z<=31){
-    const q=mast[1];
-    for(let ht of [5.55,6.46])shape([q.x,q.y-ht*q.s,half,-2],'#2c3840',true,1.5)
   }
   while(portals<spans.length)bore(spans[portals++]);
   for(const item of trainPositions(position))train(item.z,item.style,item.parked,point,position,item.lead);

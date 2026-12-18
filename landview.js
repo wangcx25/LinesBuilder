@@ -13,7 +13,13 @@ function along(l,d){
   return {x:blend(a.x,b.x,f),y:blend(a.y,b.y,f),h:blend(a.h,b.h,f)}
 }
 function direction(l,d){
-  const a=along(l,d-.42),b=along(l,d+.42);
+  // Keep the smoothing window out of the first curve while the cab is
+  // still on the straight approach, in either direction of travel.
+  const reach=straightReach*unit;
+  const gap=min(d,l.len-d)-reach,span=clamp(gap,.035,.42);
+  const shift=max(0,.035-max(0,gap));
+  const center=clamp(d+(d<l.len*.5?-shift:shift),span,l.len-span);
+  const a=along(l,center-span),b=along(l,center+span);
   return Math.atan2(b.y-a.y,b.x-a.x)
 }
 function fieldAt(x,y){

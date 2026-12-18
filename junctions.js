@@ -100,27 +100,40 @@ function platformBoard(text,x,y,width,swap){
   ctx.textAlign='center';ctx.fillText(text,0,0,width);ctx.restore()
 }
 
-// The train follows the surveyed path. Draw the third arm going away from
-// the common toe, or coming in from the side on a trailing movement.
+// Two turnout toes flank the map junction. The connecting track rejoins
+// the through line, while the third arm continues towards its own destination.
+const switchLength=216;
+function loopAxis(f,d){
+  return (f.side>0?0:-spacing)+f.side*5.6*smooth((switchLength-abs(d))/168)
+}
 function forkAxis(f,d){
-  return (f.side>0?0:-spacing)+f.side*(.00128*d*d+7*smooth(d/165))
+  return loopAxis(f,0)+f.side*(.00118*d*d+7*smooth(d/168))
+}
+function switchStage(f,m){
+  const d=m-f.m;
+  return d< -90?'分岔':d<46?f.move:'汇合'
 }
 function countrySwitch(f,m,point,position,j){
   const sense=f.forward?1:-1,d=(m-f.m)*sense,side=f.side;
-  if(d>=-2&&d<=540){
-    const at=t=>projectSide(point(m-position+t),forkAxis(f,max(0,d+t*sense)));
-    const a=at(0),b=at(3.07);
-    if(d>4){
-      for(const h of [5.8,6.52])shape([a.x,a.y-h*a.s,b.x,b.y-h*b.s],'#34464f',true,max(.62,.033*a.s));
-      if(j%10===0){
-        const x=a.x+side*3.3*a.s,y=a.y-7.1*a.s;
-        box(x,y,.16*a.s,7.1*a.s,'#485762');
-        shape([x,y+.3*a.s,a.x,y+.56*a.s,x,y+1.83*a.s],'#405157',true,max(.7,a.s*.065))
-      }
+  if(j%10===0&&d>82&&d<540){
+    const p=projectSide(point(m-position),forkAxis(f,d));
+    cantilever(p,side,3.25)
+  }
+  for(const dir of [-1,1])if(j===round((f.m+dir*(switchLength-8))/3)){
+    const p=projectSide(point(m-position),-spacing/2-side*4.66);
+    const {x,y,s}=p;
+    box(x-.47*s,y-.39*s,.94*s,.42*s,'#3b4749');
+    box(x-.47*s,y-.44*s,.94*s,.13*s,'#e8b347');
+    if(dir>0){
+      box(x-.069*s,y-2.3*s,.138*s,2.3*s,'#536462');
+      box(x-.72*s,y-2.7*s,1.44*s,1.16*s,'#f1ecd7');
+      box(x-.65*s,y-2.63*s,1.3*s,1.02*s,'#175165');
+      ctx.save();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold '+.54*s+'px "Microsoft YaHei",sans-serif';
+      ctx.fillText('汇合',x,y-1.93*s);ctx.restore()
     }
   }
-  if(j===round((f.m-68)/3)){
-    const k=f.forward?side:-side;
+  if(j===round((f.m-switchLength-68)/3)){
+    const k=-side;
     const p=projectSide(point(m-position),k*7.45-spacing/2);
     ctx.save();ctx.translate(p.x,p.y);ctx.scale(p.s,p.s);
     const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
@@ -138,7 +151,7 @@ function countrySwitch(f,m,point,position,j){
     ctx.fillText((side>0?'右':'左')+(f.forward?'岔  ':'线来向  ')+f.dest,0,-1.23,6.05);
     ctx.restore()
   }
-  if(j===round((f.m-29)/3)){
+  if(j===round((f.m-switchLength-29)/3)){
     const p=projectSide(point(m-position),3.38);
     const {x,y,s}=p;
     box(x-.11*s,y-5.7*s,.22*s,5.7*s,'#425665');

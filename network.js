@@ -23,7 +23,7 @@ function rebuildNetwork(){
     switches.push({...p,id,name:'道岔 '+String(n+1).padStart(2,'0'),parent:k,at:s.at,town:s.a});
     stops[k].push({id,at:s.at});
     s.order??=tracks.length+n+1;
-    const line=survey(s.a,id,s.nodes);rememberEnds(line);
+    const line=restoreRail(s,id);rememberEnds(line);
     rails.push(line);spurs.push(line);stops.push([])
   }
   const graph=new Map();
@@ -137,7 +137,7 @@ function branchProblem(l){
   return ''
 }
 function buildSpur(l){
-  if(!anchor||branchProblem(l)||state.cash<cost(l))return;
+  if(!anchor||l.problem||branchProblem(l)||state.cash<cost(l))return;
   const amount=cost(l),id=l.b;
   state.cash-=amount;
   if(!has(l.a))state.stations.push(l.a);

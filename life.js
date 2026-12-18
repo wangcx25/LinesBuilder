@@ -62,7 +62,7 @@ function routeLife(l){
   for(const item of [...trip.corridor.crossings,...trip.forks]){
     const range=item.code?145:640;
     highlights.push(item.m);
-    if(!item.code)highlights.push(item.m-230,item.m+135);
+    if(!item.code)highlights.push(item.m-switchLength-85,item.m-150,item.m+switchLength);
     for(const lanes of roads)for(let i=lanes.length-1;i>=0;i--)
       if(lanes[i].end>item.m-range&&lanes[i].start<item.m+range)lanes.splice(i,1);
     for(let i=gates.length-1;i>=0;i--)if(abs(gates[i].m-item.m)<range)gates.splice(i,1)
@@ -103,8 +103,13 @@ function updateLife(dt,rate){
     if(gap&&trip.clock-life.lastSound<gap)return;
     soundscape.cue(name,side);life.lastSound=trip.clock
   };
-  for(const f of trip.forks)if(!f.passed&&m>=f.m){
-    f.passed=true;if(m-f.m<max(65,rate*34))play('points',0)
+  for(const f of trip.forks){
+    for(const [key,at] of [['entry',f.m-switchLength],['passed',f.m],['exit',f.m+switchLength]]){
+      if(!f[key]&&m>=at){
+        f[key]=true;
+        if(m-at<max(65,rate*34))play('points',0,.085)
+      }
+    }
   }
   for(const train of trip.traffic.opposing){
     const z=train.initial-trip.elapsed*train.speed*OPTICAL/3600-m;
