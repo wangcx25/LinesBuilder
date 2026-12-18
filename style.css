@@ -359,3 +359,22 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 }
 @media(max-height:510px){#locator,#locator.overview{top:calc(var(--pad) + 50px);right:var(--pad)}
  #locator.overview #locMap{height:38vh}}
+
+/* Station alignment controls and the two independent approach lists. */
+.axisRow,.endsInfo,.transfers,.anchorReadout{border:1px solid #ccd9cb;background:#eef4e9;border-radius:7px;margin-top:6px;padding:6px 8px;font-size:12px;color:#1f4544}
+.axisRow{display:flex;align-items:center;gap:4px;min-height:36px;font-weight:700;flex-wrap:wrap}
+.axisRow i{width:22px;height:6px;display:block;border:1px solid #22383c;background:#f9d580;box-shadow:inset 0 0 0 1px #fff4cc;transform:rotate(var(--axis));border-radius:2px;margin:0 3px}
+.axisRow span{flex:1;white-space:nowrap}
+#info .axisRow .action{min-height:27px;flex:none;padding:2px 6px;min-width:27px;font-size:12px}
+#info .axisRow .action:not(:last-child){font:700 17px Arial}
+.axisRow span small{display:block;color:#547269;font-weight:500;line-height:1.45;margin-top:2px;font-size:11px}
+.endsInfo>div{display:flex;align-items:baseline;gap:8px;line-height:1.85;padding:3px 0}
+.endsInfo>div+div{border-top:1px solid #c8d8ce;padding-top:7px;margin-top:4px}
+.endsInfo section{display:flex;flex-wrap:wrap;gap:4px}
+.endsInfo span{padding:0 5px;border-radius:4px}
+.endsInfo .major{background:#17685d;color:#fff}
+.endsInfo .minor{background:#f7e4ba;color:#734823}
+.endsInfo b{flex:none;color:#12665a;min-width:65px}
+.transfers,.anchorReadout{line-height:1.65;font-weight:600}
+.anchorReadout{background:#e1f0eb}
+@media(max-width:1080px){.axisRow span{white-space:normal}.axisRow{padding:5px;gap:3px}.axisRow i{display:none}}

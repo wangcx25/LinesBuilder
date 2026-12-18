@@ -7,16 +7,6 @@ const rideList=()=>spurs.length?journeys:tracks;
 const endpoint=id=>id<0?(switches[~id]||{...anchor,name:'新建道岔'}):towns[id];
 const pairKey=(a,b)=>min(a,b)+'/'+max(a,b);
 const pathFor=(a,b)=>rideList().find(l=>l.a===a&&l.b===b||l.a===b&&l.b===a);
-function stationLinks(id){
-  if(!spurs.length)return tracks;
-  const seen=new Map();
-  for(const line of journeys){
-    if(line.a!==id&&line.b!==id)continue;
-    const edge=line.a===id?line.pieces[0]:line.pieces.at(-1);
-    if(!seen.has(edge.rail)||seen.get(edge.rail).len>line.len)seen.set(edge.rail,line)
-  }
-  return [...seen.values()]
-}
 function reverseJourney(l){
   return {...l,a:l.b,b:l.a,points:l.points.slice().reverse().map(p=>({...p,len:l.len-p.len})),
     pieces:l.pieces.slice().reverse().map(e=>({...e,start:l.len-e.start-e.len,from:e.to,to:e.from})),
@@ -32,7 +22,8 @@ function rebuildNetwork(){
     const p=rails[k].points[s.at];
     switches.push({...p,id,name:'道岔 '+String(n+1).padStart(2,'0'),parent:k,at:s.at,town:s.a});
     stops[k].push({id,at:s.at});
-    const line=survey(s.a,id,s.nodes);
+    s.order??=tracks.length+n+1;
+    const line=survey(s.a,id,s.nodes);rememberEnds(line);
     rails.push(line);spurs.push(line);stops.push([])
   }
   const graph=new Map();
@@ -125,6 +116,7 @@ function switchProblem(a){
 function pickRail(a){
   const reason=switchProblem(a);
   if(reason){toast(reason);return}
+  if(sel.length===1&&sel[0]>=0&&(sel[0]===a.line.a||sel[0]===a.line.b)){toast('请选择通向其他城镇的线路');return}
   anchor=a;route=null;undo=[];fold=false;
   if(sel.length===1&&sel[0]>=0)connectSpur(sel[0]);
   else{sel=[~switches.length];panel()}
@@ -136,6 +128,7 @@ function connectSpur(town){
 }
 function branchProblem(l){
   if(l.b>=0)return '';
+  const problem=switchProblem(anchor);if(problem)return problem;
   if(l.len<1||l.points.some(p=>l.len-p.len<.21&&[2,3,9].includes(p.t)))return '道岔前请预留 210 米陆地，可拖动黄线调整';
   const end=atRoute(l,max(0,l.len-.35)),line=anchor.line;
   const u=atRoute(line,anchor.len-.35),v=atRoute(line,anchor.len+.35);
@@ -148,7 +141,8 @@ function buildSpur(l){
   const amount=cost(l),id=l.b;
   state.cash-=amount;
   if(!has(l.a))state.stations.push(l.a);
-  (state.spurs??=[]).push({a:l.a,parent:anchor.parent,at:anchor.at,nodes:l.nodes});
+  rememberEnds(l);
+  (state.spurs??=[]).push({a:l.a,parent:anchor.parent,at:anchor.at,nodes:l.nodes,order:allRails().length+1});
   rebuildNetwork();renderTracks();save();stats();setMode(0);
   const won=connected()===towns.length&&!state.won;
   if(won){state.won=true;save()}
@@ -164,4 +158,54 @@ function switchMarker(c,x,y,n,focus=false){
   c.lineWidth=1.6;c.beginPath();c.arc(0,0,n,0,7);c.fill();c.stroke();
   c.lineWidth=n*.22;c.lineCap='round';c.beginPath();c.moveTo(0,n*.56);c.lineTo(0,0);
   c.lineTo(-n*.46,-n*.47);c.moveTo(0,0);c.lineTo(n*.46,-n*.47);c.stroke();c.restore()
+}
+
+// A pending switch can move on its own physical rail only. Keep the survey
+// sample index as the saved reference, even where another rail crosses it.
+function overAnchor(x,y){
+  return anchor&&!planning&&Math.hypot(x-anchor.x,y-anchor.y)*scale<=19
+}
+function slideAnchor(x,y){
+  const {line,parent}=drag.pin;
+  let distance=Infinity,at=anchor.at;
+  for(let i=0;i<line.points.length;i++){
+    const p=line.points[i],d=(x-p.x)**2+(y-p.y)**2;
+    if(d<distance){at=i;distance=d}
+  }
+  if(at===anchor.at)return;
+  anchor={...line.points[at],at,line,parent};
+  drag.reason=switchProblem(anchor);
+  if(!drag.reason)drag.lastValid=anchor;
+  if(route)revise(route.nodes,false);else panel()
+}
+function finishSlide(d,cancel=false){
+  if(cancel)anchor=d.pin;
+  else{
+    if(d.reason){anchor=d.lastValid;toast(d.reason+'，已回到可接轨位置')}
+    if(anchor.at!==d.pin.at){
+      undo.push({anchor:d.pin,nodes:route?.nodes||[]});soundscape.cue('survey')
+    }
+  }
+  if(route)revise(route.nodes,false);else panel()
+}
+function anchorReadout(){
+  return '<div class="anchorReadout">'+label(anchor.line)+'　'+anchor.len.toFixed(2)+' km 处</div>'
+}
+function anchorOverlay(){
+  const x=anchor.x*scale+offsetX,y=anchor.y*scale+offsetY;
+  const invalid=drag?.reason;
+  ctx.save();ctx.lineCap='round';
+  ctx.beginPath();
+  for(let i=max(0,anchor.at-55);i<=min(anchor.line.points.length-1,anchor.at+55);i++){
+    const p=anchor.line.points[i];ctx.lineTo(p.x*scale+offsetX,p.y*scale+offsetY)
+  }
+  ctx.strokeStyle=invalid?'#eb694c':'#85f0db';ctx.lineWidth=3.3;ctx.stroke();
+  switchMarker(ctx,x,y,13,true);
+  ctx.font='bold 12px "Microsoft YaHei",sans-serif';
+  const text=invalid||('↔  '+anchor.len.toFixed(2)+' km · '+(drag?.pin&&route?money(cost(route)):'拖动选址'));
+  const w=ctx.measureText(text).width+22,u=clamp(x-w/2,4,mw-w-4),v=y>62?y-49:y+20;
+  ctx.fillStyle=invalid?'#9b3528':'#123a40';ctx.beginPath();ctx.roundRect(u,v,w,25,6);ctx.fill();
+  ctx.strokeStyle=invalid?'#ffbb86':'#abeadb';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#fff7dd';ctx.textAlign='center';ctx.fillText(text,u+w/2,v+17);
+  ctx.restore()
 }

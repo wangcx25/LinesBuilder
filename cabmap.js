@@ -58,8 +58,11 @@ function drawLocator(){
   for(const t of towns.slice().sort((a,b)=>priority(b)-priority(a))){
     const x=X(t.x),y=Y(t.y),stop=stops.has(t.id);
     if(x<0||x>w||y<0||y>h)continue;
-    c.beginPath();c.arc(x,y,stop?4.3:2.4,0,7);c.fillStyle=stop?'#fff9e7':'#cddcd6';c.fill();
-    c.lineWidth=1.6;c.strokeStyle='#173648';c.stroke();
+    if(has(t.id))stationMark(c,x,y,max(4.8,stationHalf*k),axisFor(t.id),stop,0,true);
+    else{
+      c.beginPath();c.arc(x,y,2.4,0,7);c.fillStyle='#cddcd6';c.fill();
+      c.lineWidth=1.6;c.strokeStyle='#173648';c.stroke()
+    }
     if(!stop&&!wide)continue;
     const a=c.measureText(t.name).width*.5+5;
     for(const offset of [-16,17,-31,32]){

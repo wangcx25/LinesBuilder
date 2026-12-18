@@ -14,11 +14,11 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.6',unit=.1;
+const saveKey='linesbuilder.web.12',unit=.1;
 function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
   return {gen:6,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
 let state=null,persistent=true;
-try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
+try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.6')??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
 let timer;
 function toast(s){
@@ -61,20 +61,25 @@ function survey(a,b,nodes=[]){
     for(let i=j?1:0;i<=steps;i++){
       const u=i/steps,v=1-u;
       const coord=k=>A[k]+u*u*(3-2*u)*(B[k]-A[k])+u*v*(v*p*(B[k]-L[k])-u*q*(R[k]-A[k]));
-      let x=clamp(coord('x'),-PX+2,W+PX-2),y=clamp(coord('y'),-PY+2,H+PY-2);
-      let t=terrain(x,y),h=altitude(x,y);
-      if(points.length){
-        const prev=points.at(-1),s=dist({x,y},prev)*unit;
-        // Charge the midpoint terrain of each short step.
-        const surfaceType=terrain((x+prev.x)/2,(y+prev.y)/2);
-        lengths[surfaceType]+=s;len+=s;
-        price+=s*[13,19,62,47,31,27,39,36,15,76][surfaceType]+(last!==surfaceType&&[2,3,9].includes(surfaceType)?25:0);
-        last=surfaceType
-      }
-      points.push({x,y,t,h,len,segment:j})
+      points.push({x:clamp(coord('x'),-PX+2,W+PX-2),y:clamp(coord('y'),-PY+2,H+PY-2),segment:j})
     }
   }
-  return {a,b,nodes,points,lengths,len,price:Math.ceil(price-1e-8)}
+  const ends={};
+  if(a>=0)ends[a]=platformEnd(a,keys.slice(1));
+  if(b>=0)ends[b]=platformEnd(b,keys.slice(0,-1).reverse());
+  alignThroat(points,ends[a],true);alignThroat(points,ends[b],false);
+  // Survey, pricing, construction and driving use the same constrained curve.
+  for(let i=0;i<points.length;i++){
+    const p=points[i],prev=points[i-1];
+    if(prev){
+      const s=dist(p,prev)*unit,t=terrain((p.x+prev.x)/2,(p.y+prev.y)/2);
+      lengths[t]+=s;len+=s;
+      price+=s*[13,19,62,47,31,27,39,36,15,76][t]+(last!==t&&[2,3,9].includes(t)?25:0);
+      last=t
+    }
+    p.len=len;p.t=terrain(p.x,p.y);p.h=altitude(p.x,p.y)
+  }
+  return {a,b,nodes,ends,points,lengths,len,price:Math.ceil(price-1e-8)}
 }
 function oriented(a,b){
   if(spurs.length){
@@ -95,7 +100,7 @@ function nearest(x,y){
   return {idx,segment,hit:best*scale*scale<225}
 }
 function revise(nodes,record=true){
-  if(record){undo.push(route.nodes);soundscape.cue('survey')}
+  if(record){undo.push({nodes:route.nodes,anchor});soundscape.cue('survey')}
   route=survey(...sel,nodes);panel()
 }
 function removeNode(i){revise(route.nodes.filter((_,k)=>k!==i))}
@@ -132,11 +137,13 @@ function position(){
   const labels=[];
   $$('.town').forEach((el,i)=>{
     let t=towns[i],lift=(t.pop>7?17:14)*scale;
+    if(sel.includes(i)&&!planning)lift=max(lift,34);
     const nearLine=editable()&&route.points.some((p,j)=>j%3===0&&abs(p.x-t.x)*scale<80&&
       (p.y-t.y)*scale<lift*.5&&(t.y-p.y)*scale<lift+48);
     el.classList.toggle('obstructing',!!nearLine&&!sel.includes(i));
     el.style.cssText='left:'+round(t.x*scale+offsetX)+'px;top:'+round(t.y*scale+offsetY+10*scale)+'px;--lift:'+round(lift+10*scale)+'px';
-    el.style.pointerEvents=editable()?'none':'auto';
+    el.style.pointerEvents=editable()||anchor&&!planning?'none':'auto';
+    el.querySelector('span').style.pointerEvents=anchor&&!planning&&!route?'auto':'';
     el.classList.toggle('selected',sel.includes(i));
     el.classList.toggle('compact',scale<1.25);
     el.classList.remove('tight');
@@ -172,7 +179,8 @@ map.onpointerdown=e=>{
   if(!e.isPrimary||e.button!==0)return;
   const {x,y}=loc(e),n=editable()&&nearest(x,y);
   drag={x:e.offsetX,y:e.offsetY,cx,cy};
-  if(n?.hit){drag.node=n.idx<0?n.segment:n.idx;drag.add=n.idx<0;drag.before=route.nodes}
+  if(overAnchor(x,y)){drag.pin=drag.lastValid=anchor}
+  else if(n?.hit){drag.node=n.idx<0?n.segment:n.idx;drag.add=n.idx<0;drag.before=route.nodes}
   map.setPointerCapture(e.pointerId)
 };
 map.oncontextmenu=e=>{
@@ -185,23 +193,25 @@ map.onpointermove=e=>{
   const {x,y}=loc(e);
   if(drag){
     drag.moved ||= Math.hypot(drag.x-e.offsetX,drag.y-e.offsetY)>3;
-    if(drag.moved&&drag.before){
+    if(drag.moved&&drag.pin)slideAnchor(x,y);
+    else if(drag.moved&&drag.before){
       let nodes=drag.before.slice();nodes.splice(drag.node,drag.add?0:1,{x,y});revise(nodes,false)
     }else if(drag.moved){
       cx=drag.cx+(drag.x-e.offsetX)/scale;cy=drag.cy+(drag.y-e.offsetY)/scale;position()
     }
   }
   const rail=!drag&&!planning&&!editable()&&(mode===0||mode===2)&&snapRail(x,y);
-  map.style.cursor=drag?'grabbing':editable()&&nearest(x,y).hit?'move':rail?'crosshair':'grab';
-  probe.hidden=!!drag||e.pointerType!=='mouse'||mode!==0||mw<940;
+  map.style.cursor=drag?'grabbing':overAnchor(x,y)?'grab':editable()&&nearest(x,y).hit?'move':rail?'crosshair':'grab';
+  probe.hidden=!!drag||!!overAnchor(x,y)||e.pointerType!=='mouse'||mode!==0||mw<940;
   if(!probe.hidden)probe.textContent=rail?(switchProblem(rail)||'点击设置无站三叉点'):isIce(x,y)?'冰封水域 · 需架桥':['平原','林地','山地','水域','丘陵','沙漠','冻土','湿地','草原','海洋'][terrain(x,y)]+' · 海拔 '+altitude(x,y)+' 米'
 };
-map.onpointercancel=()=>{if(drag?.before)revise(drag.before,false);drag=null};
+map.onpointercancel=()=>{const d=drag;drag=null;if(d?.pin)finishSlide(d,true);else if(d?.before)revise(d.before,false)};
 map.onpointerup=e=>{
   if(!drag||!e.isPrimary)return;
   const d=drag;drag=null;
+  if(d.pin){if(d.moved)finishSlide(d);return}
   if(d.moved){
-    if(d.before){undo.push(d.before);soundscape.cue('survey');panel()}
+    if(d.before){undo.push({nodes:d.before,anchor});soundscape.cue('survey');panel()}
     return
   }
   let {x,y}=loc(e);
@@ -263,11 +273,6 @@ function mapFrame(time){
       ctx.strokeStyle='#ffcb40';ctx.lineWidth=4/scale;ctx.stroke()
     }
   }else if(route&&!pathFor(route.a,route.b))drawTrack(route,true);
-  for(let t of towns)if(has(t.id)){
-    let x=t.x,y=t.y+14;
-    frame(x-19,y-5,38,10,'#eab67a');box(x-18,y-4,36,4,'#27697c');
-    for(let i=-15;i<=15;i+=6)box(x+i,y+1,3,3,'#466174')
-  }
   for(let [i,l] of allRails().entries()){
     let f=(time*.000038+i*.2)%2;
     for(let j=2;j>=0;j--){
@@ -276,8 +281,13 @@ function mapFrame(time){
     }
   }
   ctx.setTransform(1,0,0,1,0,0);
+  for(const t of towns){
+    const focus=!planning&&sel.includes(t.id);
+    if(!has(t.id)&&!focus)continue;
+    stationMark(ctx,t.x*scale+offsetX,t.y*scale+offsetY,max(focus?12:10,stationHalf*scale),axisFor(t.id),focus,route?.ends?.[t.id]?.sign)
+  }
   for(const a of switches)switchMarker(ctx,a.x*scale+offsetX,a.y*scale+offsetY,9);
-  if(anchor&&!planning)switchMarker(ctx,anchor.x*scale+offsetX,anchor.y*scale+offsetY,12,true)
+  if(anchor&&!planning)anchorOverlay()
 }
 window.addEventListener('resize',resize);
 const row=(a,b,c='')=>'<div class="row '+c+'"><span>'+a+'</span><b>'+b+'</b></div>';
@@ -290,7 +300,7 @@ function guide(title,body){
   portrait($('#avatar'))
 }
 function setMode(i){
-  probe.hidden=true;anchor=null;mode=i;sel=[];route=null;undo=[];fold=false;drag=null;panel()
+  probe.hidden=true;anchor=null;pendingAxes={};mode=i;sel=[];route=null;undo=[];fold=false;drag=null;panel()
 }
 function choose(i){
   if(planning){
@@ -298,15 +308,16 @@ function choose(i){
     else toast(draft.length?'请选择与上站直接通车的车站':'请选择已通车的车站');
     return
   }
-  undo=[];fold=false;
+  if(!anchor)undo=[];
+  fold=false;
   if(mode===3){
     if(!rideList().some(l=>l.a===i||l.b===i)){toast('该城镇还未通车');return}
     return trips(i)
   }
   if(anchor&&sel.length===1){connectSpur(i);return}
   anchor=null;
-  if(mode===1){sel=[i];route=null}
-  else if(sel.length!==1){sel=[i];route=null}
+  if(mode===1){pendingAxes={};sel=[i];route=null}
+  else if(sel.length!==1){pendingAxes={};sel=[i];route=null}
   else if(sel[0]===i){sel=[]}
   else{
     sel.push(i);route=oriented(...sel)
@@ -332,26 +343,28 @@ function panel(){
   }
   let [a,b]=sel,t=endpoint(a);
   if(a<0){
-    info.innerHTML=closeButton+'<h3>设置三叉点</h3><p>'+label(anchor.line)+' · '+km(anchor.len)+' 处</p>'+row('道岔工程 · 不设站','25 万')+'<p class="note">点击另一座城镇接出支线，或点铁轨重新选址。</p>';return
+    info.innerHTML=closeButton+'<h3>设置三叉点</h3>'+anchorReadout()+row('道岔工程 · 不设站','25 万')+'<p class="note">拖动黄色 Y 沿原线调整，点另一座城镇接出支线。</p>'+(undo.length?actions(btn('撤销移动','undo')):'');return
   }
 
   if(!route){
     info.innerHTML=closeButton+'<h3>'+t.name+'</h3><p>人口 '+t.pop.toFixed(1)+' 万人 · 海拔 '+altitude(t.x,t.y)+' 米 · '+(has(a)?(stationSize(a).degree+' 条接入线 · '+stationSize(a).count+' 个站台'):'尚无车站')+'</p>'+
+    (has(a)?endsInfo(a):mode===1?axisEditor(a)+'<p class="note">默认朝向最近城镇，每次旋转 15°，建站后固定。</p>':'')+
     (mode===1?(has(a)?actions(btn('从此处勘探','from',true)):row('车站造价',money(stationCost(a)))+actions(btn('建造车站','station',true,stationCost(a)>state.cash))+(stationCost(a)>state.cash?'<p>资金不足</p>':'')):'<p class="note">已选起点，请点击另一座城镇'+(tracks.length?'，或点郊外铁轨设置三叉点':'')+'。</p>');
     return
   }
   if(pathFor(a,b)){
-    info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>双线通车 · '+km(route.len)+' · 限时 '+clockText(scheduled(route))+'</p>'+actions(btn('模拟驾驶','go',true));return
+    info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>双线通车 · '+km(route.len)+' · 限时 '+clockText(scheduled(route))+'</p>'+accessSummary(route)+actions(btn('模拟驾驶','go',true));return
   }
-  let l=route,problem=branchProblem(l),n=cost(l)-l.price-(b<0?25:0),total=cost(l),peak=l.points.reduce((z,p)=>max(z,p.h),0);
+  let l=route,problem=stationProblem(l)||branchProblem(l),n=cost(l)-l.price-(b<0?25:0),total=cost(l),peak=l.points.reduce((z,p)=>max(z,p.h),0);
   let types=l.lengths.map((d,i)=>d>.001?'<span>'+terrainNames[i]+' '+d.toFixed(1)+'</span>':'').join('');
   if(fold){
     info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>'+km(l.len)+' · '+money(total)+'</p>'+actions(btn('展开报价','fold',true));return
   }
   info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>全程 '+km(l.len)+' · 最高海拔 '+peak+' 米</p><canvas id="profile"></canvas><div class="parts">'+types+'<span>单位 km</span></div>'+
+    axisEditor(a)+(b>=0?axisEditor(b):anchorReadout())+
     row('铺轨及桥隧',money(l.price))+(b<0?row('无站三叉点','25 万'):'')+row('新建车站 × '+[a,b].filter(i=>i>=0&&!has(i)).length,money(n))+
     row('工程总价',money(total),'total')+
-    '<p class="note">拖动黄线或点击空地添加途经点，点击圆点删除。已设 '+l.nodes.length+' 个。</p>'+
+    '<p class="note">拖黄线加途经点，点圆点删除。'+(b<0?'拖动黄色 Y 沿线选址。':!has(a)||!has(b)?'箭头旋转站场，每次 15°。':'')+'</p>'+
     (problem?'<p class="note">'+problem+'</p>':'')+(total>state.cash?'<p>资金不足，还差 '+money(total-state.cash)+'</p>':'')+
     actions(btn('撤销','undo',false,!undo.length&&!drag?.before),btn('恢复直线','straight',false,!l.nodes.length),btn('收起','fold'))+
     actions(btn(b<0?'建设支线':n?'建站并铺轨':'确认铺轨','build',true,total>state.cash||problem));
@@ -364,7 +377,7 @@ function panel(){
 }
 function initialize(){
   createWorld(state.seed,state.kind,state.count,state.difficulty,state.gen??4);
-  tracks=state.lines.map(l=>survey(l.a,l.b,l.nodes));rebuildNetwork();
+  pendingAxes={};anchor=null;refreshRails();
   $('#towns').replaceChildren();
   renderTracks();resetCamera();stats();setMode(0);save()
 }
@@ -426,7 +439,7 @@ function editor(){
   dialog('设计班次','<input id="serviceName" aria-label="班次名称" maxlength="20" value="'+esc(draftName)+'">'+
     '<section class="service">'+(draft.length?itinerary(draft):'请选择始发站')+
     '<p>'+draft.length+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p>'+(legs.length?'<small>各段限时　'+legs.map(l=>clockText(scheduled(l))).join(' / ')+'</small>':'')+'</section>'+
-    '<p>'+(draft.length?'点击地图或下方站名添加下一站，可折返':'可直接点地图上的绿色站名，或从下方选择')+'</p><div class="chips">'+chips+'</div>'+
+    transferList(legs)+'<p>'+(draft.length?'点击地图或下方站名添加下一站，可折返':'可直接点地图上的绿色站名，或从下方选择')+'</p><div class="chips">'+chips+'</div>'+
     actions(btn('撤销末站','popstop',false,!draft.length),btn('反转站序','reverse',false,draft.length<2),btn('清空','clearStops'))+
     actions(btn('返回','trips'),btn('保存','store',false,draft.length<2),btn('保存并发车','dispatch',true,draft.length<2))+
     (editing>=0?'<p><button class="danger" data-action="deleteService">删除本班次</button></p>':''),true,true);
@@ -447,12 +460,12 @@ const passengers=(id,l)=>round(3+towns[id].pop*1.6+popularity(l)*.31);
 const fare=l=>Math.round(65+l.len*3.3+Math.sqrt(towns[l.a].pop*towns[l.b].pop)*7);
 function construct(){
   let l=route;
-  if(!l||pathFor(l.a,l.b)||state.cash<cost(l))return;
+  if(!l||pathFor(l.a,l.b)||stationProblem(l)||state.cash<cost(l))return;
   if(l.b<0){buildSpur(l);return}
   let amount=cost(l);
   state.cash-=amount;
   for(let i of sel)if(!has(i))state.stations.push(i);
-  state.lines.push({a:l.a,b:l.b,nodes:l.nodes});tracks.push(l);
+  rememberEnds(l);state.lines.push({a:l.a,b:l.b,nodes:l.nodes,order:allRails().length+1});tracks.push(l);
   rebuildNetwork();renderTracks();
   let won=connected()===towns.length&&!state.won;if(won)state.won=true;
   save();stats();soundscape.cue('built');panel();
@@ -463,7 +476,7 @@ function construct(){
 function buildStation(){
   let i=sel[0],price=stationCost(i);
   if(has(i)||price>state.cash)return;
-  state.cash-=price;state.stations.push(i);save();stats();panel();soundscape.cue("station");toast(towns[i].name+'站已建成，花费 '+money(price))
+  state.axes[i]=axisFor(i);state.cash-=price;state.stations.push(i);save();stats();panel();soundscape.cue("station");toast(towns[i].name+'站已建成，花费 '+money(price))
 }
 function overview(){
   dialog(regionName,'<p>建设目标 · 将全部 '+towns.length+' 座城镇连成一个铁路网。</p>'+
@@ -526,12 +539,12 @@ $('#sound').onclick=toggleSound;$('#settings').onclick=settings;$('#region').onc
 $('#help').onclick=()=>dialog('站长手册',
   '<p><b>目标</b>　用有限经费连通全部 '+towns.length+' 座城镇。点击左上角地图名可查看进度。拖动地图平移，滚轮缩放。</p>'+
   '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。拖动黄线添加任意多个途经点，拖动圆点修改走向，点击圆点删除。收起报价并拖动空白地图可调整视野，可以避开昂贵的山地和河流。</p>'+
-  '<p><b>无站三叉点</b>　勘探或铺轨时，点击郊外已有铁路，再选另一座城镇。接轨另需 25 万，避开城镇、桥梁和隧道。岔口不设站，列车按班次自动通过。</p>'+
+  '<p><b>无站三叉点</b>　勘探或铺轨时，点击郊外已有铁路，再选另一座城镇。施工前可拖动黄色 Y 沿原线移动，报价随之更新。接轨另需 25 万，避开城镇、桥梁和隧道。岔口不设站，列车按班次自动通过。</p>'+
   '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万。</p>'+
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。天气根据沿途地形逐渐变化，换区间时延续。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+
-  '<p><b>车站与联络线</b>　直连 1、2、4、6 座城镇时，分别设 1、2、3、4 个站台。多站台车站遇到大角度转向或折返时会自动走联络线，停站换端后按原班次发车。</p>'+
+  '<p><b>车站与联络线</b>　建站前用 ↶ ↷ 调整站场方向，建成后固定。线路沿 A 或 B 端接入，每端先接入的为主线，其余为支线。同端进出需停车换端，不同端主线间直通，进出支线会经过联络线。站台数量由接入线路数量决定。</p>'+
   '<p><b>实时地图</b>　驾驶中按 L 切换跟随、全程和收起。地图朝北，箭头指向列车前进方向。拖动标题移动地图，双击标题复位。</p>'+
   '<p><b>沿途观景</b>　驾驶中按 V 或在暂停菜单开启观景。经过道口、桥梁、船只、飞鸟、支线和会车时自动调低行车倍率，随后恢复。进站前仍需按制动距离减速。</p>'+
   '<p><b>运行图</b>　每区间首次牵引开始计时，停站和暂停不计时。晚点每开始一分钟扣 5%，最多 30%。进站超过 24 km/h 另扣 20%。上坡需增加牵引，下坡应提前制动。大站自动转入站台股道。</p>'+
@@ -555,10 +568,16 @@ document.addEventListener('click',e=>{
   if(action==='close'){if(modal.open)dismiss();else setMode(mode);return}
   let [op,k,r]=action.split('-');
   switch(op){
+    case 'leftAxis':changeAxis(+k,-1);break;
+    case 'rightAxis':changeAxis(+k,1);break;
+    case 'autoAxis':changeAxis(+k,0);break;
     case 'station':buildStation();break;
     case 'from':mode=0;panel();break;
     case 'fold':fold=!fold;panel();break;
-    case 'undo':if(undo.length)revise(undo.pop(),false);break;
+    case 'undo':if(undo.length){
+      const snapshot=undo.pop();anchor=snapshot.anchor;
+      if(route)revise(snapshot.nodes,false);else panel()
+    }break;
     case 'straight':revise([]);break;
     case 'build':construct();break;
     case 'continue':modal.close();setMode(0);break;

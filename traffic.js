@@ -1,6 +1,6 @@
 'use strict';
 const spacing=4.6;
-// Station capacity follows the number of distinct destinations, even at a small town.
+// Count each physical approach once, including shared approaches to a rural junction.
 function stationSize(id){
   const degree=new Set(allRails().filter(t=>t.a===id||t.b===id).map(t=>t.a===id?t.b:t.a)).size;
   const count=degree>=6?4:degree>=4?3:degree>=2?2:1;
@@ -8,40 +8,29 @@ function stationSize(id){
 }
 function connection(l,back){
   const a=back?l:trip.legs[trip.index-1],b=back?trip.legs[trip.index+1]:l;
-  if(!a||!b)return null;
-  const delta=direction(b,0)-direction(a,a.len);
-  const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
-  const reverse=a.a===b.b||abs(turn)>Math.PI*.81;
-  if(!reverse&&abs(turn)<Math.PI*.28)return null;
-  // For a reversal the driver changes cabs while stationary. The crossover
-  // leads out of the platform loop and does not require a U-turn at speed.
-  const side=reverse?(back?-1:1):Math.sign(turn);
+  const move=transferAt(a,b);
+  if(!move||!move.reverse&&!move.link)return null;
+  const {turn,reverse}=move;
+  const side=reverse?(back?-1:1):Math.sign(turn)||1;
   return {turn,reverse,side,offset:reverse?14:10+abs(turn)*6}
 }
 function junction(l,id){
-  const home=towns[id],back=id===l.b;
-  const incoming=direction(l,back?l.len:0)+(back?Math.PI:0);
+  const back=id===l.b;
+  const {rail,end,lines,main:primary,branch}=stationAccess(l,id);
   const branches=[];
-  const shared=edge=>l.pieces?.some(p=>p.rail===edge.rail&&(p.a===id||p.b===id));
-  for(const line of stationLinks(id)){
-    if(line.pieces?.some(shared))continue;
-    if(line.a!==id&&line.b!==id)continue;
+  for(const line of lines){
+    if(line===rail)continue;
     const other=line.a===id?line.b:line.a;
-    if(other===l.a||other===l.b)continue;
-    const dest=towns[other];
-    const heading=direction(line,line.a===id?0:line.len)+(line.a===id?0:Math.PI);
-    const delta=heading-incoming;
-    // Sign in the cab's frame, including on reverse runs.
-    const side=(Math.sin(delta)>0?1:-1)*(back?-1:1);
-    branches.push({side,id:other,name:dest.name,heading,angle:abs(Math.atan2(Math.sin(delta),Math.cos(delta)))})
+    const heading=line.ends[id].heading,delta=heading-end.heading;
+    const sine=Math.sin(delta);
+    const side=(abs(sine)<1e-7?Math.sign(builtOrder(line)-builtOrder(rail))||1:Math.sign(sine))*(back?-1:1);
+    branches.push({side,id:other,name:endpoint(other).name,heading,angle:abs(Math.atan2(sine,Math.cos(delta)))})
   }
-  // A built junction has a fixed trunk, independent of fare history and train order.
   const size=stationSize(id),large=size.count>1;
   const link=connection(l,back);
   const swap=!back&&!!link?.reverse;
-  const others=[...branches.map(b=>b.id),back?l.a:l.b];
-  const trunk=others.sort((a,b)=>towns[b].pop-towns[a].pop||a-b)[0];
-  const main=branches.find(b=>b.id===trunk);
+  const trunk=primary.a===id?primary.b:primary.a;
+  const main=branch?branches.find(b=>b.id===trunk):null;
   const diverge=main?{side:-main.side,offset:clamp(main.angle*24,16,38),main}:null;
   const parked=large&&Math.random()<.48+.09*size.count;
   let platform=1+(l.a*3+l.b)%size.count;
@@ -57,7 +46,7 @@ function junction(l,id){
     return !line.points.some(p=>[2,3,9].includes(p.t)&&(line.a===id?p.len:line.len-p.len)*OPTICAL<1730)
   };
   const gradeSeparated=reach>=1570&&routeKey(id,id,113)%5<3&&
-    stationLinks(id).filter(t=>t.a===id||t.b===id).every(canClimb);
+    lines.every(canClimb);
   const elevated=!!main&&gradeSeparated;
   const reserve=ordered.length?min(reach,1510):0;
   for(const b of ordered){
@@ -74,7 +63,7 @@ function junction(l,id){
     leads.push({...b,rank:leads.length,start,split,offset:10+min(b.angle,2)*3,
       ready,room,service,moving,over,under,cross,reach,entry:cross?-b.side:b.side})
   }
-  return {id,...size,large,parked,platform,link,swap,diverge,branches,leads,reserve,elevated,trunk}
+  return {id,port:end.letter,branch,...size,large,parked,platform,link,swap,diverge,branches,leads,reserve,elevated,trunk}
 }
 function timetable(l){
   const start=junction(l,l.a),end=junction(l,l.b),total=l.len*OPTICAL;
@@ -99,11 +88,10 @@ function runningOffset(m){
   const {start,end,total}=trip.traffic;
   const bend=(home,distance)=>{
     const b=home.diverge;
-    const transition=home.link&&!home.link.reverse?home.link:null;
+    // The opposite main stays straight. Only the branch end bends away.
     // Cross the trunk on a sweeping S curve, with zero slope at both joins.
     if(home.elevated)return b.side*(31*smooth((distance-475)/510)-16*smooth((distance-175)/260)-15);
-    const lead=b||transition;
-    return lead?-lead.side*lead.offset*(1-smooth((distance-home.extent-20)/465)):0
+    return b?-b.side*b.offset*(1-smooth((distance-home.extent-20)/465)):0
   };
   return yardAt(m).offset+bend(start,m)+bend(end,total-m)
 }
