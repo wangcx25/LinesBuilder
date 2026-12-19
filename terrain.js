@@ -13,7 +13,7 @@ function setExtent(count,generation=5){
 setExtent(20);
 const maps=['丘陵盆地','高山峡谷','江河湖区','大漠绿洲','极地冻原','辽阔草原','海岸群岛'];
 const terrainNames=['平原','林地','隧道','桥梁','丘陵','沙漠','冻土','湿地','草原','跨海桥'];
-let iceField,coldField;
+let iceField,coldField,habitat;
 const isIce=(x,y)=>!!iceField?.[cell(x,y)];
 let towns,land,water,world,glints,noiseGrid,elevation,moisture,regionName;
 const cell=(x,y)=>round(x)+PX+(round(y)+PY)*MW;
@@ -66,7 +66,7 @@ function drainage(kind,difficulty){
 }
 function landscape(kind,difficulty){
   const n=MW*MH;
-  iceField=new Uint8Array(n);coldField=new Uint8Array(n);
+  habitat=new Uint8Array(n);iceField=new Uint8Array(n);coldField=new Uint8Array(n);
   land=new Uint8Array(n);water=new Float32Array(n).fill(52);
   elevation=new Float32Array(n);moisture=new Float32Array(n);
   drainage(kind,difficulty);
@@ -121,8 +121,10 @@ function landscape(kind,difficulty){
     let moist=.55*noise(x-89,y,34)+.29*noise(x,y-89,13)+.16*f;
     moisture[i]=moist;
     const arid=(flip?x:W-x)/W+(noise(x,y+422,93)-.5)*.38+(g-.5)*.054;
-    land[i]=z>875?2:latitude<frozen?6:arid<climatic&&d>7?5:
-      d<10&&moist>.555?7:z>325?4:kind>=5&&moist<(kind===5?.72:.48)?8:moist>.535?1:0;
+    // Surface cover survives grading, high altitude and tunnel construction.
+    habitat[i]=latitude<frozen?6:arid<climatic&&d>7?5:d<10&&moist>.555?7:
+      kind>=5&&moist<(kind===5?.72:.48)?8:moist>.535?1:0;
+    land[i]=z>875?2:z>325&&![5,6,7].includes(habitat[i])?4:habitat[i];
     if(land[i]===5)elevation[i]+=8+7*Math.sin(x*.32+y*.09+g*3);
   }
   return flip
@@ -213,6 +215,15 @@ function settlements(count,kind,flip,generation=6){
     for(let v=-18;v<=18;v++)for(let u=-23;u<=23;u++){
       let i=cell(x+u,y+v),f=sat((Math.hypot(u,v*1.34)-9)/14);
       if(water[i]<=0)continue;
+      if(generation>=7){
+        // Grade the station reserve, preserving the original ground cover.
+        const r=Math.hypot(u,v),u0=sat((r-4)/9),weight=1-u0*u0*(3-2*u0);
+        elevation[i]+=(min(best.z,690)-elevation[i])*weight;
+        if(r<=9)elevation[i]=min(850,elevation[i]);
+        if(land[i]===2&&elevation[i]<=875)
+          land[i]=[5,6,7].includes(habitat[i])?habitat[i]:4;
+        continue
+      }
       elevation[i]=min(650,best.z)*(1-f)+elevation[i]*f;
       if(f<.42)land[i]=0;
       else if(elevation[i]<875&&land[i]===2)land[i]=4
@@ -261,10 +272,10 @@ function renderWorld(){
       if(d<2){let shore=sat(1-d*.5);r+=(224-r)*shore;g+=(210-g)*shore;b+=(158-b)*shore}
       r+=(156+grass*.42-r)*stone;g+=(145+grass*.48-g)*stone;b+=(127+grass*.67-b)*stone;
       r+=(239-r)*snow;g+=(245-g)*snow;b+=(249-b)*snow;
-      if(land[i]===5){
+      if(land[i]===5||land[i]===2&&habitat[i]===5){
         const dune=8*Math.sin(x*.32+y*.09+noise(x,y,16)*3)+noise(x,y,10)*16;
         r=212+dune;g=159+dune;b=89+dune;
-      }else if(land[i]===6){
+      }else if(land[i]===6||land[i]===2&&habitat[i]===6){
         let ice=noise(x,y,15)*32+noise(x,y,4)*12;
         r=157+ice;g=187+ice;b=197+ice
       }else if(land[i]===7){r=77+grass;g=138+grass;b=119+grass}
@@ -284,7 +295,7 @@ function renderWorld(){
   for(let town of towns)farms(town);
   for(let y=-PY;y<H+PY;y+=2)for(let x=-PX;x<W+PX;x+=2){
     let u=x+rng()*2,v=y+rng()*2,i=cell(u,v),t=land[i];
-    if(t>=5||t===3||water[i]<2||elevation[i]>1050||rng()>sat((moisture[i]-.46)*5.1)*.81)continue;
+    if(t>=5||habitat[i]===5||habitat[i]===6||t===3||water[i]<2||elevation[i]>1050||rng()>sat((moisture[i]-.46)*5.1)*.81)continue;
     let k=.6+rng()*1.12;
     ctx.fillStyle='rgba(28,47,38,.40)';ctx.beginPath();ctx.ellipse(u+1,v+.5,k*1.8,k*.83,.5,0,7);ctx.fill();
     let col=round(24+noise(x,y,10)*34+rng()*23);
@@ -301,7 +312,7 @@ function farms({x,y}){
     let u=i*10,v=j*7;
     if(Math.hypot(u,v*1.3)>rand(19,46)||rng()<.27)continue;
     let k=cell(x+u*Math.cos(angle)-v*Math.sin(angle),y+v*Math.cos(angle)+u*Math.sin(angle));
-    if(land[k]>=5||water[k]<8||elevation[k]>460)continue;
+    if(land[k]>=5||habitat[k]===5||habitat[k]===6||water[k]<8||elevation[k]>460)continue;
     ctx.fillStyle=pick(['#c4b768','#aab661','#d8b25a','#839e44','#d5c978','#97a454','#9db466']);
     ctx.fillRect(u-4.85,v-3.4,9.7,6.8);
     ctx.fillStyle='rgba(101,88,41,.24)';
@@ -314,10 +325,10 @@ function settlementArt({x,y,pop}){
   let size=11+pop*.62;
   const buildings=[];
   for(let j=-4;j<=4;j++)for(let i=-5;i<=5;i++){
-    let u=i*4.25+rng()*1.4,v=j*3.7+rng();
-    if(Math.hypot(u,v*1.48)>size*rng()*.24+size*.89||water[cell(x+u,y+v)]<3)continue;
+    let u=i*4.25+rng()*1.4,v=j*3.7+rng(),k=cell(x+u,y+v);
+    if(Math.hypot(u,v*1.48)>size*rng()*.24+size*.89||water[k]<3||land[k]===2)continue;
     buildings.push([u,v,1.5+rng()*2.2,1.3+rng()*2,(rng()+.25)*(pop>9?4:2.5)]);
-    ctx.fillStyle='#cbbc9f';ctx.fillRect(u-2.5,v-1.7,5,3.9)
+    ctx.fillStyle=habitat[k]===6?'#d4e7ee':habitat[k]===5?'#d1a976':'#cbbc9f';ctx.fillRect(u-2.5,v-1.7,5,3.9)
   }
   for(let [u,v,w,h,rise] of buildings){
     ctx.fillStyle='rgba(42,36,29,.4)';ctx.fillRect(u+1,v+1,w+rise*.58,h);
@@ -326,6 +337,8 @@ function settlementArt({x,y,pop}){
     ctx.fillStyle='#655f53';
     for(let i=1;i<rise;i+=1.2)ctx.fillRect(u+.3,v+h-i,w*.38,.46);
     ctx.fillStyle=pick(['#a44428','#ba5831','#6a7784','#c36233','#766664','#4e626c']);
+    const cover=habitat[cell(x+u,y+v)];
+    if(cover===6)ctx.fillStyle='#dbf2fc';else if(cover===5)ctx.fillStyle='#b37a48';
     ctx.fillRect(u-.23,v-rise-.15,w+.46,h);
     ctx.fillStyle='rgba(255,234,184,.45)';ctx.fillRect(u-.23,v-rise-.15,w+.46,h*.45)
   }

@@ -74,7 +74,7 @@ function umbrella(k,coat,skin,stroke){
   disk(0,-.39,.032,'#24343d');ctx.restore()
 }
 function drawBlock(p,point,block){
-  const {m,side,id,level,near,kind,variant:k}=block,district=trip.styles[id];
+  const {m,side,id,level,near,kind,variant:k}=block,district=districtAt(id,m,side);
   const q=point(p.z+20),pop=towns[id].pop,name=towns[id].name.replace(/[市镇]$/,'');
   const base=projectSide(p,side*near),end=projectSide(q,side*near);
   if(side*base.x>(side===1?view.width:0)+16*p.s&&side*end.x>(side===1?view.width:0)+16*q.s)return;
@@ -106,7 +106,7 @@ function drawBlock(p,point,block){
     for(let i=0;i<7;i++){
       const a=point(p.z+18-i*2.45),size=(6+(i+k)%4)*a.s;
       const u=a.x+side*(near+4+(i*7)%11)*a.s;
-      townTree(id,u,a.y,size,i+k)
+      townTree(district,u,a.y,size,i+k)
     }
     ctx.save();ctx.translate(left,y);ctx.scale(s,s);
     rect(0,-.74,width,.74,'#b8a880');
@@ -223,6 +223,88 @@ function streetSurface(p,q,side,m,id){
     ctx.save();ctx.globalAlpha*=weatherLevel('雨')*.46;
     strip(-2.6,2.6,'#2c4557');strip(-1.37,-1.15,'#a0b4c0');strip(1.16,1.38,'#a0b4c0');ctx.restore()
   }
-  weatheredStreet(strip,id,m);
+  weatheredStreet(strip,districtAt(id,m,side),m);
   ctx.restore()
+}
+
+// Around junctions the frontage road bends out of the way. Populate the
+// remaining plots, testing the full depth of each against both running lines.
+function stationDistricts(l){
+  const rows=new Map(),total=l.len*OPTICAL;
+  for(let m=12;m<total+limitZ;m+=24){
+    const i=sceneIndex(l,m/OPTICAL),hood=trip.neighborhoods[i];
+    if(!hood||[2,3,9].includes(l.points[i].t))continue;
+    const {id,level}=hood,pop=towns[id].pop;
+    const y=yardAt(m),forks=trip.forks.filter(f=>m>=f.lo-25&&m<=f.hi);
+    const station=y.distance<y.home.extent+320;
+    const restricted=streetBend(m)>0||!frontageClear(m,23)||forks.length||
+      y.home.leads.length&&y.distance<y.home.reserve;
+    if(!restricted&&!station&&m<total)continue;
+    if(trip.overpasses.some(a=>m<a.m+14&&m+21>a.m-14))continue;
+    for(const side of [-1,1]){
+      const fields=trip.fields[i][side>0?'right':'left'];
+      const keep=[];
+      const avoid=(axis,r)=>keep.push([side*axis-r,side*axis+r]);
+      for(let d=0;d<=20;d+=4){
+        const at=m+d,yard=yardAt(at);
+        avoid(outside(yard,side),11);
+        if(trip.streets[i])avoid(roadAxis(at,side),6*streetScale(at));
+        for(const lead of yard.home.leads)if(yard.distance<lead.reach)
+          for(const mate of [true,false])avoid(leadAxis(lead,at,mate),8);
+        for(const f of forks){
+          const z=(at-f.m)*f.sense;
+          if(z>=0&&z<f.reach)for(const lane of [0,1])avoid(forkAxis(f,z,lane),10)
+        }
+      }
+      for(const tier of [1,0]){
+        const n=noise(m,side+id*9+tier,1);
+        if(n>.57+pop*.024+level*.12||!tier&&!restricted&&m<total)continue;
+        const width=11+5*n;
+        let near=(tier?74:22)+n*10;
+        for(const [a,b] of keep.sort((a,b)=>a[0]-b[0])){
+          if(near<b&&near+width>a)near=b+1
+        }
+        if(near>(tier?128:55)||fields[tier?3:1].water<.4)continue;
+        if(!tier&&trip.blocks.has(m/3)&&m<total)continue;
+        if(!tier&&m<total&&frontageClear(m,22)&&!forks.length)continue;
+        const floors=round(1.6+pop*(.22+level*.59)*(.45+n*.79)*(tier?1.16:.71));
+        const row=rows.get(m/3)||[];
+        row.push({id,side,near,width,floors:clamp(floors,2,17),tier});
+        rows.set(m/3,row)
+      }
+    }
+  }
+  return rows
+}
+function drawDistrict(p,q,j,b){
+  const {id,side,near,width,floors,tier}=b;
+  const a=projectSide(p,side*near),c=projectSide(q,side*near);
+  const hillside=trip.relief[sceneIndex(trip.l,j*3/OPTICAL)][side>0?1:0];
+  // The station stays level. Buildings higher up the slope stand on terraces.
+  const rise=tier?hillside.hill*(4+12*noise(j,side,8)):0;
+  if(min(a.x,c.x)>view.width&&side>0||max(a.x,c.x)<0&&side<0)return;
+  const style=districtAt(id,j*3,side);
+  const height=floors*3.2,left=a.x+(side<0?-width*p.s:0);
+  if(tier){
+    if(rise>.4){
+      const depth=rise*p.s;
+      box(left,p.y-depth,width*p.s,depth+1,'#897f6d');
+      shape([a.x,p.y,c.x,q.y,c.x,q.y-rise*q.s,a.x,p.y-depth],'#615e50');
+      for(let r=1;r<rise;r+=1.44)box(left,p.y-r*p.s,width*p.s,max(.6,.072*p.s),'#5a5349');
+      box(left,p.y-depth,width*p.s,max(1,.28*p.s),'#d8d4bd');
+      a.y-=depth;c.y-=rise*q.s
+    }
+    const pic=scenery.houses[min(7,floors-2)+8*(j%3?1:0)];
+    const h=height*p.s;
+    ctx.drawImage(pic,left,a.y-h,width*p.s,h);
+    ctx.save();ctx.globalAlpha*=.26;box(left,a.y-h,width*p.s,h,style.sun);ctx.restore();
+    shape([a.x,a.y,c.x,c.y,c.x,c.y-height*q.s,a.x,a.y-h],style.shade);
+    for(let k=1;k<height;k+=3.2)
+      shape([a.x,a.y-k*p.s,c.x,c.y-k*q.s,c.x,c.y-(k+1.42)*q.s,a.x,a.y-(k+1.42)*p.s],'#384e5d');
+    box(left,a.y-h,width*p.s,max(1,.42*p.s),style.style==='frost'||trip.streetSky.snow>.2?'#f0f9ff':style.trim);
+    box(left+width*.31*p.s,a.y-h-1.4*p.s,width*.33*p.s,1.4*p.s,style.shade)
+  }else{
+    cityBlock(a,c,side,id,j,width,floors);
+    townTree(style,a.x+side*p.s*1.4,p.y,p.s*5.8,j)
+  }
 }

@@ -59,6 +59,7 @@ function routeLife(l){
     for(let i=gates.length-1;i>=0;i--)if(gates[i].m>h.start-90&&gates[i].m<h.end+90)gates.splice(i,1);
     for(const e of h.events)highlights.push(e.m)
   }
+  for(const s of trip.spans)highlights.push(s.a-145,s.a,s.b);
   for(const item of [...trip.corridor.crossings,...trip.forks]){
     const range=item.code?145:item.reach+100;
     highlights.push(item.m);

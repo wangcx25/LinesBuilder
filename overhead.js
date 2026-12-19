@@ -30,7 +30,7 @@ function contactGrid(rail,q,m,end,yard,fork,supports,inside=false){
   // The driver's running track is always x=0. During a platform crossover
   // the two through tracks shift relative to the cab.
   on(0,0);
-  on(-spacing-yard.offset,-spacing-far.offset);
+  on(-trackGap(m)-yard.offset,-trackGap(end)-far.offset);
   if(abs(yard.offset)>.06||abs(far.offset)>.06)on(-yard.offset,-far.offset);
   if(inside)return;
   if(!inside)for(const lead of yard.home.leads){
@@ -62,6 +62,6 @@ function contactGrid(rail,q,m,end,yard,fork,supports,inside=false){
   }else{
     const reach=trip.works.height(m)>1.4?2.44:3.25;
     cantilever(rail,1,reach);
-    cantilever(projectSide(rail,-spacing),-1,reach)
+    cantilever(projectSide(rail,-trackGap(m)),-1,reach)
   }
 }

@@ -1,6 +1,5 @@
 'use strict';
-// The town centre is levelled by terrain generation. Retain its original
-// biome and sample the unmodified surroundings, including shores and peaks.
+// Each city has a regional palette. Local samples blend it across individual blocks.
 const districtsByLand={
   plain:['#c6b599','#988976','#903f31','#754c3c','田园公园','谷香粮行','麦田里'],
   fir:['#b59173','#806653','#216454','#37483f','松林公园','山货铺','青松苑'],
@@ -30,8 +29,7 @@ function streetWeather(){
   const snow=weatherLevel('雪')+weatherLevel('暴风雪');
   return {rain,fog,dust,snow,lamps:sat(rain*.83+fog+snow*.84+dust*.72)}
 }
-function townTree(id,x,y,h,k){
-  const {style}=trip.styles[id];
+function townTree({style,snow:cover=0},x,y,h,k){
   if(style==='sand'){
     ctx.save();ctx.translate(x,y);ctx.scale(h,h);
     const sway=.04*Math.sin(k+trip.clock*1.7)+.22*trip.streetSky.dust;
@@ -52,19 +50,15 @@ function townTree(id,x,y,h,k){
     ctx.restore();return
   }
   const fir=['hill','frost','fir'].includes(style);
-  ctx.drawImage(fir?scenery.fir:scenery.oak,x-h*.4,y-h*.96,h*.8,h);
-  const snow=max(style==='frost'?.4:0,trip.streetSky.snow);
-  if(fir&&snow>.01){
-    ctx.save();ctx.globalAlpha*=snow*.8;
-    for(let j=0;j<4;j++){
-      const w=h*(.055+j*.035),v=y-h*(.83-j*.145);
-      shape([x-w,v,x,v-.17*h,x+w,v,x,v-.043*h],'#eff8ff')
-    }
-    ctx.restore()
+  const snow=max(cover,style==='frost'?.72:0,trip.streetSky.snow);
+  const tree=pic=>ctx.drawImage(pic,x-h*.4,y-h*.96,h*.8,h);
+  if(snow<.98)tree(fir||snow>.2?scenery.fir:scenery.oak);
+  if(snow>.02){
+    ctx.save();ctx.globalAlpha*=snow;tree(scenery.snowFir);ctx.restore()
   }
 }
-function townRoof(p,q,side,id,width,floors,j){
-  const {style,trim,roof}=trip.styles[id],{snow,rain,dust,lamps}=trip.streetSky;
+function townRoof(p,q,side,district,width,floors,j){
+  const {style,trim,roof}=district,{snow,rain,dust,lamps}=trip.streetSky;
   const y=p.y-floors*3.2*p.s,v=q.y-floors*3.2*q.s,x=p.x,u=q.x;
   const a=side*width*p.s,b=side*width*q.s;
   const gable=style!=='sand'&&(floors<=3||['hill','frost','fir','river'].includes(style));
@@ -86,7 +80,7 @@ function townRoof(p,q,side,id,width,floors,j){
       box(x+a*.47,y-2.81*p.s,side*3.79*p.s,.27*p.s,'#924e36')
     }else box(x+a*.24,y-1.65*p.s,a*.35,p.s*1.1,'#9a9f9e')
   }
-  const frost=max(style==='frost'?.55:0,snow);
+  const frost=max(district.snow||0,style==='frost'?.55:0,snow);
   if(frost>.01){
     ctx.save();ctx.globalAlpha*=frost;
     if(gable)shape(slope,'#e6f2ff');
@@ -120,8 +114,8 @@ function streetLamp(x,y,s){
   ctx.save();ctx.globalAlpha*=light;
   mist(x,y,1.87*s,'#ffe595c9');disk(x,y,.22*s,'#fffed9');ctx.restore()
 }
-function weatheredStreet(strip,id,m){
-  const {style,sun}=trip.styles[id],{snow,dust,rain,lamps}=trip.streetSky;
+function weatheredStreet(strip,{style,sun,snow:local=0},m){
+  const {snow,dust,rain,lamps}=trip.streetSky;
   const overlay=(a,b,color,opacity)=>{
     if(opacity<.01)return;
     ctx.save();ctx.globalAlpha*=opacity;strip(a,b,color);ctx.restore()
@@ -129,7 +123,7 @@ function weatheredStreet(strip,id,m){
   for(const s of [-1,1]){
     strip(s*2.85,s*4.39,sun);
     overlay(s*2.64,s*4.3,'#5c6c75',rain*.68);
-    const cover=max(snow,style==='frost'?.51:0);
+    const cover=max(snow,local*.72);
     overlay(s*(2.21+.16*Math.sin(m*.09)),s*4.4,'#f2f8ff',cover);
     overlay(s*.27,s*2.37,'#cedfe9',snow*.53);
     for(const r of [.82,1.81])overlay(s*r,s*(r+.22),'#44515d',snow*.79);
@@ -138,11 +132,13 @@ function weatheredStreet(strip,id,m){
   }
 }
 
-function streetVerge(hood,y,w){
-  const style=trip.styles[hood.id].style,{rain,dust,snow}=trip.streetSky;
+function streetVerge(hood,y,w,idx,f){
+  const {rain,dust,snow}=trip.streetSky;
+  const a=trip.relief[idx],b=trip.relief[idx+1]||a;
+  const cover=k=>.5*blend(a[0][k]+a[1][k],b[0][k]+b[1][k],f);
   const weight=smooth(hood.level*3.2);
-  const frost=max(style==='frost'?.81:0,snow);
-  const sand=max(style==='sand'?.84:0,dust);
+  const frost=max(cover('snow')*.81,snow);
+  const sand=max(cover('sand')*.84,dust);
   if(frost+rain+sand<.01)return;
   for(const [opacity,color] of [[rain*.36,'#233e45'],[sand,'#d9b377'],[frost,'#e1ebef']]){
     if(opacity>.01){

@@ -1,32 +1,5 @@
 'use strict';
 // Static textures are generated once per map. Only the perspective changes each frame.
-function cutting(){
-  const w=1400,h=560,rock=surface(w,h),c=rock.getContext('2d'),im=c.createImageData(w,h);
-  for(let x=0;x<w;x++){
-    const dist=abs(x/w-.5)*2;
-    const top=round(h*(.05+.66*dist**1.65+.13*noise(x,54,154)+.09*noise(x,22,46)+.04*noise(x,22,11)+rng()*.014));
-    for(let y=top;y<h;y++){
-      const i=(y*w+x)*4,dx=x+y*.29+noise(x,y,40)*17;
-      const a=noise(dx,y,67),b=noise(dx,y,17),g=noise(dx,y,5);
-      const forest=sat((a*.55+b*.28+g*.17-.43)*7+dist*.52+(y-top)/h*.3);
-      const crag=abs(noise(dx,y,48)-.5)*2;
-      const light=28*(b-.5)+41*(g-.5)+(rng()-.5)*29+24*(x/w-.5);
-      const shade=light+(crag-.5)*68;
-      const fog=1-(y-top)/h;
-      im.data[i]=(126+shade)*(1-forest)+(45+light)*forest+20*fog;
-      im.data[i+1]=(117+shade)*(1-forest)+(78+light)*forest+23*fog;
-      im.data[i+2]=(101+shade)*(1-forest)+(39+light*.62)*forest+31*fog;
-      im.data[i+3]=255
-    }
-  }
-  c.putImageData(im,0,0);
-  for(let k=0;k<950;k++){
-    const x=rng()*w,y=h-rng()*h*.58,s=6+noise(x,y,64)*32;
-    if(im.data[(Math.floor(y)*w+Math.floor(x))*4+3]&&abs(x-w*.5)>48)
-      c.drawImage(scenery.fir,x-s*.34,y-s,s*.68,s)
-  }
-  return rock
-}
 function facade(i){
   const floors=2+i%8,w=224,h=floors*48,c=surface(w,h);
   use(c);
@@ -49,7 +22,7 @@ function facade(i){
   return c
 }
 function cityBlock(p,q,side,id,j,width,floors){
-  const district=trip.styles[id];
+  const district=districtAt(id,j*3,side);
   const high=noise(j*91,side*57+id,6);
   const pic=scenery.houses[min(7,floors-2)+(high<.5?0:8)],height=floors*3.2;
   const ax=p.x,bx=q.x;
@@ -79,7 +52,7 @@ function cityBlock(p,q,side,id,j,width,floors){
   }
   const x=side<0?ax-width*p.s:ax;
   ctx.drawImage(pic,x,p.y-height*p.s,width*p.s,height*p.s);
-  townRoof(p,q,side,id,width,floors,j)
+  townRoof(p,q,side,district,width,floors,j)
 }
 function crowd(id,l){
   const n=passengers(id,l),r=random(state.seed^Math.imul(id+1,195311));

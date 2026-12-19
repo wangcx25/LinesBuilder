@@ -69,16 +69,18 @@ function structures(l,base,traffic=null){
     const delta=sample(lift,m+8)-sample(lift,m-8);
     return delta>.004?'上桥':delta<-.004?'下桥':''
   };
-  return {height,stage,grade,bridges,flatten}
+  return {height,stage,grade,bridges,tunnels,flatten}
 }
 // Both edges use a stable rock face and a narrow light-catching shoulder.
 // The slope grows wider with fill height, but remains clear of the access road.
 function embankment(x,y,s,m,drop,gravel){
-  if(drop<.02)return;
+  const gap=trackGap(m);
+  if(drop<.02&&gap===spacing)return;
   const face=min(3.25,drop*1.52)*s,edge=1.92*s,screen=Math.floor(m*4)%256;
-  box(x-(spacing+1.91)*s,y,(spacing+3.82)*s,1,'#92897a');
+  box(x-(gap+1.91)*s,y,(gap+3.82)*s,1,'#92897a');
+  if(drop<.02)return;
   for(const side of [-1,1]){
-    const root=x+(side===1?0:-spacing)*s,lip=root+side*edge;
+    const root=x+(side===1?0:-gap)*s,lip=root+side*edge;
     const width=max(1,round(face)),left=round(side<0?lip-face:lip);
     box(left,y,width+1,1,side===1?'#81745d':'#675e4f');
     ctx.globalAlpha=.27;ctx.drawImage(gravel,0,screen,320,1,left,y,width,1);ctx.globalAlpha=1;

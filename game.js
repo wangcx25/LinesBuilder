@@ -14,11 +14,11 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.14',unit=.1;
+const saveKey='linesbuilder.web.15',unit=.1;
 function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
-  return {gen:6,alignment:13,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
+  return {gen:7,alignment:13,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
 let state=null,persistent=true;
-try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.13')??localStorage.getItem('linesbuilder.web.12')??localStorage.getItem('linesbuilder.web.6')??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
+try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.14')??localStorage.getItem('linesbuilder.web.13')??localStorage.getItem('linesbuilder.web.12')??localStorage.getItem('linesbuilder.web.6')??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
 let timer;
 function toast(s){
@@ -271,10 +271,31 @@ function drawTrack(l,preview){
     for(let p of pts)if(p.t===3||p.t===9)oval(p.x,p.y,7,7,'#653c36');
     for(let p of pts)if(p.t===3||p.t===9)oval(p.x,p.y,6,6,'#e28a50');
     path('#9c815b',7);path('#503932',9,[1.6,2.4]);path('#26323d',5);path('#c6c8b7',3.6);path('#4b4542',2);
-    for(let p of pts)if(p.t===2)oval(p.x,p.y,4,4,'#48434a');
-    for(let i=1;i<pts.length;i++)if(pts[i].t!==pts[i-1].t&&[pts[i].t,pts[i-1].t].includes(2)){
-      oval(pts[i].x,pts[i].y,6,6,'#928b75');oval(pts[i].x,pts[i].y,4,5,ink)
+    // Exaggerate separation at map scale, retaining the surveyed centreline.
+    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+    for(let i=0;i<pts.length;){
+      if(pts[i].t!==2){i++;continue}
+      const first=i;
+      while(i<pts.length&&pts[i].t===2)i++;
+      const end=min(i,pts.length-1);
+      for(let side of [-1,1]){
+        const mouths=[];
+        ctx.beginPath();
+        for(let k=first;k<=end;k++){
+          const p=pts[k],h=azimuth(pts[max(0,k-1)],pts[min(pts.length-1,k+1)]);
+          const x=p.x-side*2.15*Math.sin(h),y=p.y+side*2.15*Math.cos(h);
+          ctx.lineTo(x,y);
+          if(k===first||k===end)mouths.push({x,y})
+        }
+        ctx.lineWidth=3.7;ctx.strokeStyle='#303237';ctx.stroke();
+        ctx.lineWidth=1;ctx.strokeStyle='#959ea0';ctx.setLineDash([2,2]);ctx.stroke();ctx.setLineDash([]);
+        for(const {x,y} of mouths){
+          ctx.beginPath();ctx.arc(x,y,1.88,0,Math.PI*2);
+          ctx.fillStyle='#181d22';ctx.fill();ctx.lineWidth=.82;ctx.strokeStyle='#e0d5bc';ctx.stroke()
+        }
+      }
     }
+    ctx.restore()
   }
 }
 let trackLayer;
@@ -386,7 +407,7 @@ function panel(){
     info.innerHTML=closeButton+'<h3>'+label(route)+'</h3><p>双线通车 · '+km(route.len)+' · 限时 '+clockText(scheduled(route))+'</p>'+accessSummary(route)+actions(btn('模拟驾驶','go',true));return
   }
   let l=route,problem=l.problem||branchProblem(l),work=construction(l),total=cost(l),n=total-work.price-(b<0?25:0),peak=work.peak;
-  let types=work.lengths.map((d,i)=>d>.001?'<span>'+terrainNames[i]+' '+d.toFixed(1)+'</span>':'').join('');
+  let types=work.lengths.map((d,i)=>d>.001?'<span>'+(i===2?'双洞隧道':terrainNames[i])+' '+d.toFixed(1)+'</span>':'').join('');
   if(fold){
     info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>'+km(work.len)+' · '+money(total)+'</p>'+actions(btn('展开报价','fold',true));return
   }
@@ -572,7 +593,7 @@ $('#help').onclick=()=>dialog('站长手册',
   '<p><b>目标</b>　用有限经费连通全部 '+towns.length+' 座城镇。点击左上角地图名可查看进度。拖动地图平移，滚轮缩放。</p>'+
   '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。拖动黄线添加任意多个途经点，拖动圆点修改走向，点击圆点删除。收起报价并拖动空白地图可调整视野，可以避开昂贵的山地和河流。</p>'+
   '<p><b>无站三叉点</b>　勘探或铺轨时，点击郊外已有铁路，再选另一座城镇。拖动黄圈沿线选址，黄线预览可建的联络线。每侧最多预留 1.05 公里，转弯半径至少 400 米。接轨另需 25 万，避开城镇、桥梁和隧道。点击已建道岔查看互通方向，青线可通，红叉禁止直接转线。按 V 观景，留意双线分岔和汇合。</p>'+
-  '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，隧道 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万。</p>'+
+  '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，双洞隧道合计 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万，双洞按一段计算。</p>'+
   '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。天气根据沿途地形逐渐变化，换区间时延续。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+

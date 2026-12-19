@@ -26,16 +26,17 @@ function districtAtlas(){
     }
     return canvas
   });
-  const woods=Array.from({length:4},(_,k)=>{
+  const groves=snow=>Array.from({length:4},(_,k)=>{
     const c=surface(768,150);use(c);
     const r=random(834+k);
     for(let a=0;a<110;a++){
       const x=r()*713,h=(48+83*r())*(1-abs(x/715-.5)*.55);
-      ctx.drawImage(k===0||k===2&&r()<.52?scenery.fir:scenery.oak,x,150-h,h*.78,h*1.09)
+      ctx.drawImage(snow?scenery.snowFir:k===0||k===2&&r()<.52?scenery.fir:scenery.oak,x,150-h,h*.78,h*1.09)
     }
     return c
   });
-  ctx=saved;return {woods,towers}
+  const woods=groves(false),snowWoods=groves(true);
+  ctx=saved;return {woods,snowWoods,towers}
 }
 function distantDistricts(w,F,y,origin,cs,sn){
   const layers=[];
@@ -63,8 +64,8 @@ function distantDistricts(w,F,y,origin,cs,sn){
       if(z<2||z>55||abs(x)>w*z/(2*F)+6)continue;
       const i=cell(u*4,v*4),type=land[i],k=noise(u*7,v*7,1);
       if(abs(u*4-W/2)>=MW*.5-1||abs(v*4-H/2)>=MH*.5-1||water[i]<1)continue;
-      if(type===1||type===4||type===0&&k>.62||type===8&&k>.94)
-        add(x,z,scenery.atlas.woods[Math.floor(k*3.99)],min(z*.82,5.6),min(.21+k*.29,z*.062),.74*smooth((55-z)/20))
+      if(habitat[i]!==5&&(type===1||type===4||type===0&&k>.62||type===8&&k>.94||type===6&&k>.64))
+        add(x,z,woodland(Math.floor(k*3.99),coldField[i]||trip.streetSky.snow>.55),min(z*.82,5.6),min(.21+k*.29,z*.062),.74*smooth((55-z)/20))
     }
   }
   ctx.save();
@@ -279,7 +280,7 @@ function backRow(p,side,bands,hood,j){
     const u=x-width*p.s*.5,v=p.y-high*p.s;
     ctx.drawImage(pic,u,v,width*p.s,high*p.s);
     box(u,v,width*p.s*.33,high*p.s,'#1e344660');
-    const district=trip.styles[hood.id];
+    const district=districtAt(hood.id,m,side);
     ctx.save();ctx.globalAlpha*=.21;
     box(u,v,width*p.s,high*p.s,district.sun);ctx.restore();
     box(x-3*p.s,v-1.45*p.s,6*p.s,1.45*p.s,district.trim);
@@ -287,8 +288,8 @@ function backRow(p,side,bands,hood,j){
       ctx.save();ctx.globalAlpha*=max(trip.streetSky.snow,district.style==='frost'?.68:0);
       box(u,v-.35*p.s,width*p.s,.56*p.s,'#eaf7ff');ctx.restore()
     }
-  }else if([1,4].includes(bands[3].t)||bands[3].t===0&&k>.68){
+  }else if([1,4,6].includes(bands[3].t)||bands[3].t===0&&k>.68){
     const size=(6+k*11)*p.s;
-    ctx.drawImage(scenery.atlas.woods[j%4],x-size*2,p.y-size,size*4,size*1.04)
+    ctx.drawImage(woodland(j,bands[3].t===6||trip.streetSky.snow>.55),x-size*2,p.y-size,size*4,size*1.04)
   }
 }

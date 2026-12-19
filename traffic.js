@@ -116,9 +116,19 @@ function leadAxis(lead,m,mate=false){
   const twin=mate?blend(outside(y,-lead.entry)-near,-lead.entry*spacing,f):0;
   return base+lead.offset*f*sign+lead.side*away*away*turn+twin
 }
+// Both tracks widen on the approach to independent bores.
+function trackGap(m){
+  if(typeof trip==='undefined'||!trip?.spans)return spacing;
+  let gap=spacing;
+  for(const s of trip.spans){
+    if(m<s.a-460)break;
+    if(m<=s.b+460)gap=max(gap,spacing+4.6*smooth(1-max(s.a-m,m-s.b,0)/460))
+  }
+  return gap
+}
 function turnout(m){
   const y=yardAt(m),{home,distance,shift,offset}=y;
-  const offsets=[-spacing-offset];
+  const offsets=[-trackGap(m)-offset];
   if(abs(offset)>.02)offsets.push(-offset);
   if(shift>.03){
     const outer=home.swap?shift-offset:-spacing-shift-offset;
@@ -135,7 +145,7 @@ function roadside(m,side){
     if(lead.entry!==side)continue;
     width=max(width,(lead.offset+5)*smooth((distance-home.extent)/170)*(1-smooth((distance-650)/250)))
   }
-  return outside(y,side)+side*width
+  return outside(y,side)+side*width-(side<0?trackGap(m)-spacing:0)
 }
 function projectSide(p,offset){
   return {...p,x:p.x+offset*p.s}
@@ -155,7 +165,7 @@ function secondPlatform(p,q,j,home,i){
   }
 }
 // Draw the sides as perspective quads so a passing train remains visible after its nose passes.
-function train(front,style,parked,point,position,lead=null){
+function train(front,style,parked,point,position,lead=null,portal=null){
   const count=lead?3:parked?4:6,car=21;
   if(front>limitZ||front+car*count<2)return;
   const stripe=style?'#bd4836':'#1b7389';
@@ -165,7 +175,7 @@ function train(front,style,parked,point,position,lead=null){
       p.y-=(lead.over?1:lead.under?-1:0)*flyHeight(y.distance)*p.s;
       return projectSide(p,leadAxis(lead,position+z))
     }
-    return projectSide(p,parked&&home.swap?shift-offset:-spacing-offset-(parked?shift:0))
+    return projectSide(p,parked&&home.swap?shift-offset:-trackGap(position+z)-offset-(parked?shift:0))
   };
   ctx.save();
   for(let c=count-1;c>=0;c--){
@@ -173,10 +183,16 @@ function train(front,style,parked,point,position,lead=null){
     if(far<1||near>limitZ)continue;
     function panel(z1,z2,h1,h2,col){
       if(z2<1||z1>=limitZ)return;
+      if(portal&&z1<portal.z&&z2>portal.z){
+        panel(z1,portal.z,h1,h2,col);panel(portal.z,z2,h1,h2,col);return
+      }
+      const masked=portal&&z1>=portal.z;
+      if(masked){ctx.save();ctx.clip(portal.path)}
       const p=at(max(1,z1)),q=at(min(limitZ,z2));
       const side=lead?.entry===1||parked&&yardAt(position+z1).home.swap?-1:1;
       const x=p.x+side*1.53*p.s,u=q.x+side*1.53*q.s;
-      shape([x,p.y-h1*p.s,x,p.y-h2*p.s,u,q.y-h2*q.s,u,q.y-h1*q.s],col)
+      shape([x,p.y-h1*p.s,x,p.y-h2*p.s,u,q.y-h2*q.s,u,q.y-h1*q.s],col);
+      if(masked)ctx.restore()
     }
     panel(near,far,.22,4.06,'#dedfd8');panel(near,far,.18,.7,'#303c44');
     panel(near,far,.74,.96,stripe);panel(near,far,3.88,4.11,'#758187');
@@ -192,7 +208,9 @@ function train(front,style,parked,point,position,lead=null){
     }
     if(near<=1)continue;
     const p=at(near);
-    ctx.save();ctx.translate(p.x,p.y);ctx.scale(p.s,p.s);
+    ctx.save();
+    if(portal&&near>=portal.z)ctx.clip(portal.path);
+    ctx.translate(p.x,p.y);ctx.scale(p.s,p.s);
     function tile(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
     tile(-1.32,-.62,2.64,.58,'#242c32');
     ctx.fillStyle='#e5e7e2';ctx.beginPath();ctx.roundRect(-1.53,-4.12,3.06,3.75,.39);ctx.fill();

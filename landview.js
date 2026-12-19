@@ -43,7 +43,7 @@ function surroundings(l){
     const color=[0,0,0];
     for(let i=-4;i<=4;i++){
       const q=atRoute(l,p.len+i*.04),type=q.t;
-      const rgb=landRGB[isIce(q.x,q.y)?6:[3,9].includes(type)?0:type===2?p.t:type];
+      const rgb=landRGB[isIce(q.x,q.y)?6:[3,9].includes(type)?0:habitat[cell(q.x,q.y)]];
       for(let c=0;c<3;c++)color[c]+=rgb[c]*(5-abs(i))/25
     }
     return {left:side(-1),right:side(1),color}
@@ -100,15 +100,16 @@ function skyline(w,h,F,horizon,theta){
       const grain=noise(x,y,1.6)*.54+noise(x,y,.39)*.29+noise(x,y,.095)*.17;
       const top=clamp(round(coarse-(grain-.5)*9*falloff),0,height);
       if(top>=bottom)continue;
-      const rock=sat((z-520)/660),snow=sat((z-1490)/510+(grain-.5)*.67);
+      const rock=sat((z-520)/660),snow=max(coldField[idx]?.65:0,sat((z-1490)/510+(grain-.5)*.67));
       const light=clamp(.85+(elevation[idx+1]-elevation[idx-1]+elevation[idx+MW]-elevation[idx-MW])*.0015+(grain-.5)*.64,.44,1.28);
       const fog=.18+.76*sat(r/172);
-      const tone=k=>landRGB[iceField[k]?6:land[k]];
+      const tone=k=>landRGB[iceField[k]||coldField[k]?6:habitat[k]===5?5:land[k]];
       const rgb=(c,stone,ice,sky)=>{
         const v1=blend(tone(idx)[c],tone(idx+1)[c],u);
         const v2=blend(tone(idx+MW)[c],tone(idx+MW+1)[c],u);
         const field=blend(v1,v2,v)*.69;
-        return blend(blend(blend(field,stone,rock),ice,snow)*light,sky,fog)
+        const cliff=habitat[idx]===5?[189,144,92][c]:stone;
+        return blend(blend(blend(field,cliff,rock),ice,snow)*light,sky,fog)
       };
       const red=rgb(0,104,225,175),green=rgb(1,114,237,201),blue=rgb(2,120,246,223);
       for(let row=top;row<bottom;row++){

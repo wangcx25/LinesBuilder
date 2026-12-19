@@ -12,7 +12,7 @@ const scope=vm.createContext({
   terrain:()=>0,altitude:()=>30,OPTICAL:3680,terrainNames:Array(10),
   PX:100,PY:100,W:100,H:100,unit:.1,state:{axes:{}},towns:[{x:0,y:0},{x:84,y:33}]
 });
-for(const file of ['stations','alignment','landview','traffic','junctions','overhead','network','interchange']){
+for(const file of ['stations','alignment','landview','traffic','junctions','overhead','network','interchange','slopes','tunnels','infrastructure']){
   vm.runInContext(readFileSync(join(__dirname,file+'.js'),'utf8'),scope,{filename:file+'.js'})
 }
 const {towns,state,platformEnd,railwayCurve}=scope;
@@ -108,4 +108,45 @@ for(let degrees=5;degrees<180;degrees++){
     }
   }
 }
+// The two bores have independent clearances and share a single survey span.
+// Contact lines must track the moving centre of the opposite line.
+const approach=straight(0,1,125,i=>({x:i*.4,y:0}));
+for(const p of approach.points.slice(20,40))p.t=2;
+const {tunnels}=scope.structures(approach,()=>0);
+assert.equal(tunnels.length,1);
+scope.trip={spans:tunnels};
+const {a:start,b:end}=tunnels[0];
+near(scope.trackGap(start-460),spacing);
+assert.ok(scope.trackGap(start)>2*vm.runInContext('boreRadius+.74',scope));
+for(let z=0;z<=460;z+=2){
+  const gap=scope.trackGap(start-z);
+  near(gap,scope.trackGap(end+z));
+  assert.ok(gap>=scope.trackGap(start-z-1));
+  axes.length=0;
+  scope.contactGrid({x:0,s:1},{x:0,s:1},start-z,start-z+3,scope.yardAt(),null,false);
+  near(axes[1][0],-gap);near(axes[1][1],-scope.trackGap(start-z+3))
+}
+// Interpolate independently across a model forest / tundra city boundary.
+const size=220*220;
+scope.cell=(x,y)=>Math.round(x)+100+220*(Math.round(y)+100);
+scope.habitat=new Uint8Array(size);scope.land=new Uint8Array(size);
+scope.coldField=new Uint8Array(size);scope.elevation=new Float32Array(size);
+for(let y=-100;y<120;y++)for(let x=-100;x<120;x++){
+  const k=scope.cell(x,y),frozen=x+y>=25;
+  scope.elevation[k]=x<10?90:530;
+  scope.habitat[k]=scope.land[k]=frozen?6:1;
+  scope.coldField[k]=+frozen
+}
+for(const p of approach.points)p.h=scope.elevation[scope.cell(p.x,p.y)];
+scope.trip={spans:[],neighborhoods:approach.points.map(()=>({id:0,level:.8})),styles:[{style:'fir'}]};
+vm.runInContext(readFileSync(join(__dirname,'townscape.js'),'utf8'),scope);
+const profile=scope.planRelief(approach);
+assert.equal(profile[0][0].snow,0);
+assert.equal(profile.at(-1)[1].snow,1);
+assert.ok(profile.at(-1)[1].hill>.75&&profile[0][0].hill<.05);
+assert.ok(profile.some(pair=>pair[1].snow-pair[0].snow>.3));
+assert.ok(new Set(profile.map(pair=>pair[1].district.sun)).size>10);
+for(let j=1;j<profile.length;j++)for(const side of [0,1])
+  assert.ok(Math.abs(profile[j][side].snow-profile[j-1][side].snow)<.2);
+console.log('Twin bores, wire separation, climate gradients and hill relief passed.');
 console.log('144 station orientations, 175 junction angles, paired rails and overhead wire offsets passed.');
