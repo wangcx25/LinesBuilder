@@ -103,6 +103,7 @@ for(let degrees=5;degrees<180;degrees++){
       const p=scope.along(route,f.d);
       assert.ok(layout.links.some(l=>l.open&&[l.points[0],l.points.at(-1)].some(q=>distanceXY(p,q)<1e-6)));
       near(f.d+back[i].d,route.len);
+      near(f.angle,back[i].angle);
       assert.equal(f.side,-back[i].side);assert.notEqual(f.forward,back[i].forward);
       assert.equal(f.fly,back[i].fly)
     }
@@ -148,5 +149,35 @@ assert.ok(profile.some(pair=>pair[1].snow-pair[0].snow>.3));
 assert.ok(new Set(profile.map(pair=>pair[1].district.sun)).size>10);
 for(let j=1;j<profile.length;j++)for(const side of [0,1])
   assert.ok(Math.abs(profile[j][side].snow-profile[j-1][side].snow)<.2);
+// Selection affects graph traversal, not the feasibility of either curve.
+scope.restoreRail=()=>straight(2,-1,100,i=>({x:0,y:(100-i)*.4}));
+for(const mask of [1,2,3]){
+  state.spurs[0].mask=mask;scope.rebuildNetwork();
+  const layout=vm.runInContext('switches[0].layout',scope);
+  assert.ok(paths().some(l=>l.a===0&&l.b===1));
+  for(const [i,link] of layout.links.entries()){
+    assert.ok(link.feasible);
+    assert.equal(link.open,!!(mask&(1<<i)));
+    assert.equal(paths().some(l=>l.a===i&&l.b===2),link.open)
+  }
+}
+const {accumulateSnow,divergingOffset}=scope;
+assert.ok(accumulateSnow(0,1,.1)<.01);
+near(accumulateSnow(accumulateSnow(0,1,6),1,13),1-Math.exp(-1));
+assert.ok(accumulateSnow(1,0,19)>.6);
+for(const angle of [.15,.4,.7,1.1]){
+  near(divergingOffset(0,angle,270),0);
+  near(divergingOffset(281,angle,270)-divergingOffset(280,angle,270),Math.tan(angle));
+  assert.ok(divergingOffset(180,angle,270)<divergingOffset(180,angle+.1,270))
+}
+scope.transferAt=(a,b)=>({reverse:b.reverse});
+const segments=[0,1,2].map(i=>({...straight(i,i+1,50,j=>({x:i*20+j*.4,y:0})),lengths:[2],forks:[]}));
+segments[2].forks.push({d:1,entry:.6,exit:1.4});
+const [run]=scope.serviceRuns(segments,[1,2]);
+near(run.len,6);near(run.via[1].d,4);near(run.forks[0].entry,4.6);
+assert.equal(run.points.length,151);
+segments[2].reverse=true;
+assert.equal(scope.serviceRuns(segments,[1,2]).length,2);
+console.log('Directional switches, through services, curve tangents and snow transitions passed.');
 console.log('Twin bores, wire separation, climate gradients and hill relief passed.');
 console.log('144 station orientations, 175 junction angles, paired rails and overhead wire offsets passed.');

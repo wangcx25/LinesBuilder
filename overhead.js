@@ -60,7 +60,7 @@ function contactGrid(rail,q,m,end,yard,fork,supports,inside=false){
     box(left,y-7.25*s,right-left,.055*s,'#b8c0be');
     for(const off of axes)box(rail.x+s*(off-.036),y-7.05*s,.072*s,.6*s,'#344850')
   }else{
-    const reach=trip.works.height(m)>1.4?2.44:3.25;
+    const reach=trip.works.height(m)>1.76?2.44:3.25;
     cantilever(rail,1,reach);
     cantilever(projectSide(rail,-trackGap(m)),-1,reach)
   }

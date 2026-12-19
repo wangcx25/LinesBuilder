@@ -10,12 +10,12 @@ function elevatedAt(m){
 // wire share its centre line, including on the far side of a grade separation.
 function branchingRails(rail,point,ground,m,yard,j,fly=null){
   const {home}=yard;
-  const up=fly?fly.sense:home===trip.traffic.start?1:-1;
+  const up=fly?fly.sense:home.sense;
   const d=fly?(m-fly.m)*up:yard.distance;
   for(const b of fly?[fly]:home.leads)for(const mate of fly?[true]:[false,true]){
     const first=fly?342:b.start+b.split-2;
     const axis=u=>fly?forkAxis(fly,(u-fly.m)*up,1):leadAxis(b,u,mate);
-    if(d<first-3||d>b.reach||m>=trip.traffic.total)continue;
+    if(d<first-3||d>b.reach)continue;
     const z=rail.z;
     const height=dist=>b.over?flyHeight(dist):b.under?-flyHeight(dist):0;
     const sample=t=>{
@@ -94,7 +94,10 @@ function stationView(rail,q,j,yard,from,position,remain,point,side){
   if(side<0&&home.large){
     for(let i=home.count-2;i>=0;i--)secondPlatform(rail,q,j,home,i)
   }
-  if(side>0)platform(rail,q,j,home.id,from?trip.crowdA:trip.crowdB,from?-position:remain,point);
+  if(side>0){
+    const via=trip.traffic.via.find(t=>t.center===home.center);
+    platform(rail,q,j,home.id,via?.people||(from?trip.crowdA:trip.crowdB),home.center-position,point)
+  }
   ctx.restore()
 }
 function platformBoard(text,x,y,width,swap){
@@ -117,7 +120,7 @@ function turnoutEvents(l){
         return dist>0&&dist<1800&&[2,3,9].includes(p.t)
       });
       const reach=fly?1780:560;
-      events.push({...pass,d,m,forward,sense,gap,fly,over:fly,reach,
+      events.push({...pass,d,m,forward,sense,gap,fly,over:fly,reach,angle:forward?pass.entryAngle:pass.exitAngle,
         lo:m-(forward?165:reach),hi:m+(forward?reach:165)})
     }
   }
@@ -127,10 +130,10 @@ function turnoutEvents(l){
 // track on a flyover where the measured distance allows both ramps.
 function forkAxis(f,d,lane){
   const base=(f.side>0?0:-spacing)-lane*f.side*spacing;
-  if(!f.fly)return base+f.side*(.0012*d*d+6*smooth(d/170));
+  if(!f.fly)return base+f.side*(divergingOffset(d,f.angle,270)+6*smooth(d/170));
   const cross=smooth((d-715)/286);
   const offset=lane?(-11*smooth(d/290)+27*cross):16*smooth(d/310);
-  return base+f.side*(offset+.00165*max(0,d-1270)**2)
+  return base+f.side*(offset+divergingOffset(max(0,d-1270),f.angle,265))
 }
 function switchStage(f,m){
   const ahead=f.m-m;

@@ -43,7 +43,8 @@ function surroundings(l){
     const color=[0,0,0];
     for(let i=-4;i<=4;i++){
       const q=atRoute(l,p.len+i*.04),type=q.t;
-      const rgb=landRGB[isIce(q.x,q.y)?6:[3,9].includes(type)?0:habitat[cell(q.x,q.y)]];
+      const cover=habitat[cell(q.x,q.y)];
+      const rgb=cover===6?[145,156,129]:landRGB[[3,9].includes(type)?0:cover];
       for(let c=0;c<3;c++)color[c]+=rgb[c]*(5-abs(i))/25
     }
     return {left:side(-1),right:side(1),color}
@@ -79,51 +80,57 @@ const pixels=reliefCtx.createImageData(relief.width,relief.height);
 function skyline(w,h,F,horizon,theta){
   const {l,d}=trip,origin=along(l,d),cs=Math.cos(theta),sn=Math.sin(theta);
   const width=relief.width,height=relief.height,buf=pixels.data;
-  buf.fill(0);
-  const base=(along(l,d-.55).h+origin.h*2+along(l,d+.55).h)*.25;
-  const groundY=horizon+6;
-  // Near-to-far columns keep ridges behind intervening terrain occluded.
-  for(let i=0;i<width;i++){
-    const offset=(i/width-.5)*w/F,dx=cs-sn*offset,dy=sn+cs*offset;
-    let bottom=height;
-    for(let r=3;r<216&&bottom>0;r+=.58+r*.025){
-      const x=origin.x+r*dx+PX,y=origin.y+r*dy+PY;
-      if(x<1||y<1||x>=MW-2||y>=MH-2)break;
-      const idx=(x|0)+(y|0)*MW,u=x%1,v=y%1;
-      const z=blend(blend(elevation[idx],elevation[idx+1],u),blend(elevation[idx+MW],elevation[idx+MW+1],u),v);
-      const falloff=smooth((r-3)/23)*smooth((216-r)/60);
-      const rise=max(0,z-base*.82)*falloff;
-      const heightRatio=.89*rise/(r*100+rise)+min(z,170)*.00011*falloff;
-      const coarse=height*(1-heightRatio);
-      if(coarse>=bottom+5)continue;
-      // Fine relief and vegetation are anchored in world space, even when the viewpoint changes.
-      const grain=noise(x,y,1.6)*.54+noise(x,y,.39)*.29+noise(x,y,.095)*.17;
-      const top=clamp(round(coarse-(grain-.5)*9*falloff),0,height);
-      if(top>=bottom)continue;
-      const rock=sat((z-520)/660),snow=max(coldField[idx]?.65:0,sat((z-1490)/510+(grain-.5)*.67));
-      const light=clamp(.85+(elevation[idx+1]-elevation[idx-1]+elevation[idx+MW]-elevation[idx-MW])*.0015+(grain-.5)*.64,.44,1.28);
-      const fog=.18+.76*sat(r/172);
-      const tone=k=>landRGB[iceField[k]||coldField[k]?6:habitat[k]===5?5:land[k]];
-      const rgb=(c,stone,ice,sky)=>{
-        const v1=blend(tone(idx)[c],tone(idx+1)[c],u);
-        const v2=blend(tone(idx+MW)[c],tone(idx+MW+1)[c],u);
-        const field=blend(v1,v2,v)*.69;
-        const cliff=habitat[idx]===5?[189,144,92][c]:stone;
-        return blend(blend(blend(field,cliff,rock),ice,snow)*light,sky,fog)
-      };
-      const red=rgb(0,104,225,175),green=rgb(1,114,237,201),blue=rgb(2,120,246,223);
-      for(let row=top;row<bottom;row++){
-        const k=(row*width+i)*4;
-        const tint=(noise(x+.023*(row-top),y+.025*(row-top),.13)-.5)*31*(1-fog);
-        buf[k]=red+tint;buf[k+1]=green+tint;buf[k+2]=blue+tint;buf[k+3]=255
+  // Reuse the height field while the viewpoint shifts less than a few
+  // metres. Compensate camera yaw and grade at full frame rate.
+  const cache=trip.horizon,groundY=horizon+6;
+  if(!cache||abs(cache.d-d)>.019||abs(cache.theta-theta)>.012||cache.w!==w||cache.h!==h){
+    trip.horizon={d,theta,w,h};
+    buf.fill(0);
+    const base=(along(l,d-.55).h+origin.h*2+along(l,d+.55).h)*.25;
+
+    // Near-to-far columns keep ridges behind intervening terrain occluded.
+    for(let i=0;i<width;i++){
+      const offset=(i/width-.5)*w/F,dx=cs-sn*offset,dy=sn+cs*offset;
+      let bottom=height;
+      for(let r=3;r<216&&bottom>0;r+=.58+r*.025){
+        const x=origin.x+r*dx+PX,y=origin.y+r*dy+PY;
+        if(x<1||y<1||x>=MW-2||y>=MH-2)break;
+        const idx=(x|0)+(y|0)*MW,u=x%1,v=y%1;
+        const z=blend(blend(elevation[idx],elevation[idx+1],u),blend(elevation[idx+MW],elevation[idx+MW+1],u),v);
+        const falloff=smooth((r-3)/23)*smooth((216-r)/60);
+        const rise=max(0,z-base*.82)*falloff;
+        const heightRatio=.89*rise/(r*100+rise)+min(z,170)*.00011*falloff;
+        const coarse=height*(1-heightRatio);
+        if(coarse>=bottom+5)continue;
+        // Fine relief and vegetation are anchored in world space, even when the viewpoint changes.
+        const grain=noise(x,y,1.6)*.54+noise(x,y,.39)*.29+noise(x,y,.095)*.17;
+        const top=clamp(round(coarse-(grain-.5)*9*falloff),0,height);
+        if(top>=bottom)continue;
+        const rock=sat((z-520)/660),snow=max(coldField[idx]?.65:0,sat((z-1490)/510+(grain-.5)*.67));
+        const light=clamp(.85+(elevation[idx+1]-elevation[idx-1]+elevation[idx+MW]-elevation[idx-MW])*.0015+(grain-.5)*.64,.44,1.28);
+        const fog=.18+.76*sat(r/172);
+        const tone=k=>landRGB[iceField[k]||coldField[k]?6:habitat[k]===5?5:land[k]];
+        const rgb=(c,stone,ice,sky)=>{
+          const v1=blend(tone(idx)[c],tone(idx+1)[c],u);
+          const v2=blend(tone(idx+MW)[c],tone(idx+MW+1)[c],u);
+          const field=blend(v1,v2,v)*.69;
+          const cliff=habitat[idx]===5?[189,144,92][c]:stone;
+          return blend(blend(blend(field,cliff,rock),ice,snow)*light,sky,fog)
+        };
+        const red=rgb(0,104,225,175),green=rgb(1,114,237,201),blue=rgb(2,120,246,223);
+        for(let row=top;row<bottom;row++){
+          const k=(row*width+i)*4;
+          const tint=(noise(x+.023*(row-top),y+.025*(row-top),.13)-.5)*31*(1-fog);
+          buf[k]=red+tint;buf[k+1]=green+tint;buf[k+2]=blue+tint;buf[k+3]=255
+        }
+        bottom=top
       }
-      bottom=top
     }
+    reliefCtx.putImageData(pixels,0,0);
   }
-  reliefCtx.putImageData(pixels,0,0);
   const skyWidth=max(w*1.36,h*.9);
   ctx.drawImage(scenery.sky,(w-skyWidth)*.5+Math.sin(theta)*w*.15,0,skyWidth,groundY);
-  ctx.drawImage(relief,0,groundY-h*.68,w,h*.68);
+  ctx.drawImage(relief,(trip.horizon.theta-theta)*F-10,groundY-h*.68,w+20,h*.68);
   distantDistricts(w,F,groundY-6,origin,cs,sn);
   box(0,groundY-19,w,19,gradient(groundY-19,groundY,['#a6c3c700','#95b9bc55']))
 }

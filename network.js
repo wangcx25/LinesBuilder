@@ -11,7 +11,7 @@ function reverseJourney(l){
   return {...l,a:l.b,b:l.a,points:l.points.slice().reverse().map(p=>({...p,len:l.len-p.len})),
     pieces:l.pieces.slice().reverse().map(e=>({...e,start:l.len-e.start-e.len,from:e.to,to:e.from})),
     forks:l.forks.slice().reverse().map(f=>({...f,d:l.len-f.d,side:-f.side,
-      entry:f.exit==null?null:l.len-f.exit,exit:f.entry==null?null:l.len-f.entry,
+      entryAngle:f.exitAngle,exitAngle:f.entryAngle,entry:f.exit==null?null:l.len-f.exit,exit:f.entry==null?null:l.len-f.entry,
       move:f.move==='汇入'?'转线':f.move==='转线'?'汇入':f.move}))}
 }
 function rebuildNetwork(){
@@ -22,7 +22,7 @@ function rebuildNetwork(){
   for(const [n,s] of state.spurs.entries()){
     const id=~n,k=s.parent<0?tracks.length+(~s.parent):s.parent;
     const p=rails[k].points[s.at];
-    switches.push({...p,id,name:'道岔 '+String(n+1).padStart(2,'0'),parent:k,at:s.at,town:s.a});
+    switches.push({...p,id,name:'道岔 '+String(n+1).padStart(2,'0'),parent:k,at:s.at,town:s.a,mask:s.mask});
     stops[k].push({id,at:s.at});
     s.order??=tracks.length+n+1;
     const line=restoreRail(s,id);rememberEnds(line);
@@ -112,7 +112,7 @@ function branchProblem(l){
   const problem=switchProblem(anchor);if(problem)return problem;
   if(l.len<1||l.points.some(p=>l.len-p.len<.21&&[2,3,9].includes(p.t)))return '道岔前请预留 210 米陆地，可拖动黄线调整';
   if(proposedSwitch(l).links.some(c=>c.angle<.01))return '接轨线路重叠，请拖动黄线让支线与原线分开';
-  if(!proposedSwitch(l).links.some(c=>c.open))return '两侧均无法接入 400 米半径曲线，请移动三岔口或调整支线';
+  if(!proposedSwitch(l).links.some(c=>c.open))return proposedSwitch(l).links.some(c=>c.feasible)?'请至少选择一个可接轨方向': '两侧均无法接入 400 米半径曲线，请移动三岔口或调整支线';
   return ''
 }
 function buildSpur(l){
@@ -121,7 +121,7 @@ function buildSpur(l){
   state.cash-=amount;
   if(!has(l.a))state.stations.push(l.a);
   rememberEnds(l);
-  (state.spurs??=[]).push({a:l.a,parent:anchor.parent,at:anchor.at,nodes:l.nodes,order:allRails().length+1});
+  (state.spurs??=[]).push({a:l.a,parent:anchor.parent,at:anchor.at,mask:anchor.mask??3,nodes:l.nodes,order:allRails().length+1});
   rebuildNetwork();renderTracks();save();stats();setMode(0);
   const won=connected()===towns.length&&!state.won;
   if(won){state.won=true;save()}
@@ -152,7 +152,7 @@ function slideAnchor(x,y){
     if(d<distance){at=i;distance=d}
   }
   if(at===anchor.at)return;
-  anchor={...line.points[at],at,line,parent};
+  anchor={...line.points[at],at,line,parent,mask:drag.pin.mask};
   drag.reason=switchProblem(anchor);
   if(!drag.reason)drag.lastValid=anchor;
   if(route)revise(route.nodes,false);else panel()

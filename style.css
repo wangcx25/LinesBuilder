@@ -349,6 +349,10 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 #locator>div:last-child{height:28px;justify-content:space-between;white-space:nowrap;font-size:11px}
 .locKey{color:#ffca54}
 .locKey span{color:#65ecd5}
+#turnPlan{display:none;image-rendering:auto;width:100%;max-height:128px;border-top:1px solid #ffffff30}
+#turnPlan:not([hidden]){display:block}
+#locator.overview #turnPlan{max-width:320px;margin:auto}
+@media(max-height:540px){#locator #turnPlan:not([hidden]){display:none}}
 #locator.overview{width:min(660px,90vw,102vh)}
 #locator.overview #locMap{height:min(390px,48vh,53vw)}
 @media(max-width:760px),(max-height:510px){
@@ -384,3 +388,13 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 .directions div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px}
 .directions .pass{color:#12695d}.directions .blocked{color:#a1402d}
 .junctionPlan{display:block;height:auto;width:100%;border-radius:8px;background:#143841;fill:#fff5d7;font-size:12px;font-weight:700}
+
+.directions .dirOption,.transfers.via>div{display:flex;justify-content:space-between;align-items:center;gap:5px;width:100%;margin-top:5px}
+.directions .dirOption{padding:7px 6px;border:1px solid #b9ccc2;background:#fffdf7;border-radius:5px;font-size:12px;box-shadow:none}
+.directions .dirOption.pass{background:#dcf1e5;border-color:#6bae99}
+.directions .dirOption.blocked{background:#ffebe1;color:#94391e;opacity:1;border-color:#d6a896;cursor:not-allowed}
+.directions .dirOption.omit{color:#636f70}
+.directions .dirOption b{white-space:nowrap}
+.transfers.via .action{margin:0;min-width:78px;padding:5px 9px;font-size:13px}
+.transfers.via .primary{background:#156961;color:white;border-color:#124b42}
+.transfers.via small{color:#506b67}

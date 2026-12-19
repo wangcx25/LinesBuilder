@@ -122,7 +122,7 @@ function platform(p,q,j,id,people,origin,point){
   }
   slab(1.92,8.7,4.68,4.8,'#435461');slab(1.92,1.92,4.68,5.03,'#bcc5c6');
   slab(1.91,1.91,4.72,4.89,trip.styles[id].trim);
-  const cover=max(trip.styles[id].style==='frost'?.58:0,trip.streetSky.snow);
+  const cover=snowAt(j*3);
   ctx.save();ctx.globalAlpha*=cover;
   slab(1.9,1.9,4.95,5.13,'#e4f4ff');slab(1.82,2.02,.88,.88,'#edf6fc');ctx.restore();
   slab(2.6,2.75,4.66,4.66,'#fff6cf');
@@ -209,6 +209,7 @@ function updateWeather(dt){
     sky.distance=trip.d+1.4+Math.random()*2.2;
     sky.after=trip.clock+15+Math.random()*9
   }
+  trip.snowpack=accumulateSnow(trip.snowpack||0,weatherLevel('雪')+weatherLevel('暴风雪'),dt);
   const show=w=>w==='雨'&&sky.cold>.5?'雪':w;
   const title=sky.duration&&show(trip.weather)!==show(sky.target)?show(trip.weather)+' → '+show(sky.target):show(trip.weather);
   $('#trip small').textContent=title+' · 候车 '+trip.crowdA.length+' 人'

@@ -9,7 +9,20 @@ function namedRoad(key){
   const n=key>>>4;
   return [['国道','G'+(100+n%399),'#a22b23'],['省道','S'+(10+n%89),'#ae691f'],['县道','X'+(100+n%900),'#2365a3']][key%3]
 }
-function corridorPlan(l){
+function corridorPlan(l,base=0){
+  if(l.sections){
+    const result={streets:[],highways:[],crossings:[],sign:1};
+    let offset=0;
+    for(const [i,section] of l.sections.entries()){
+      const [start,end]=trip.traffic.homes.slice(i*2,i*2+2);
+      const local=section.pieces?corridorPlan(section,offset):railCorridor(section,{start,end});
+      for(const k of ['streets','crossings'])for(const r of local[k])result[k].push({...r,m:r.m+offset});
+      for(const h of local.highways)result.highways.push({...h,start:h.start+offset,end:h.end+offset,
+        events:h.events.map(e=>({...e,m:e.m+offset}))});
+      offset+=section.len*OPTICAL
+    }
+    return result
+  }
   if(!l.pieces)return railCorridor(l,trip.traffic);
   const result={streets:[],highways:[],crossings:[],sign:l.a>l.b?-1:1};
   const rails=allRails(),byRail=new Map();
@@ -27,12 +40,12 @@ function corridorPlan(l){
     const plan=byRail.get(line);
     for(const k of ['streets','crossings'])for(const a of plan[k]){
       const m=pos(a.m);
-      if(onPart(m)&&!trip.forks.some(f=>abs(f.m-m)<f.reach+120))
+      if(onPart(m)&&!trip.forks.some(f=>abs(f.m-base-m)<f.reach+120))
         result[k].push({...a,m,side:dir*a.side})
     }
     for(const h of plan.highways){
       const a=min(pos(h.start),pos(h.end)),b=max(pos(h.start),pos(h.end));
-      if(!onPart((a+b)/2)||trip.forks.some(f=>f.m>a-f.reach&&f.m<b+f.reach))continue;
+      if(!onPart((a+b)/2)||trip.forks.some(f=>f.m-base>a-f.reach&&f.m-base<b+f.reach))continue;
       result.highways.push({...h,start:a,end:b,sign:h.sign*dir,side:h.side*dir,events:h.events.map(e=>({...e,m:pos(e.m)}))})
     }
   }
@@ -118,8 +131,13 @@ function railCorridor(l,traffic){
 }
 function motorwayOffset(h,m){
   const along=h.sign>0?m-h.start:h.end-m;
-  const edge=min(m-h.start,h.end-m);
-  return h.side*(24+3.5*Math.sin(along*.006+h.hash%10)+224*(1-smooth(edge/413)))-spacing/2
+  const size=h.end-h.start,key=h.hash;
+  const inRun=min(size*.37,235+(key>>>7)%394),outRun=min(size*.42,260+(key>>>16)%369);
+  const sweep=(173+key%104)*(1-smooth(along/inRun))+
+    (212+(key>>>9)%94)*(1-smooth((size-along)/outRun));
+  const drift=11*Math.sin(along*.0035+key%10)+8*Math.cos(along*.0067+key%19);
+  const setback=25+(key>>>4)%55+drift+((along/size)-.5)*((key>>>8)%54-27);
+  return h.side*(max(23,setback)+sweep)-spacing/2
 }
 function motorwayFrame(position){
   const roads=trip.corridor.highways.filter(h=>h.end>position&&h.start<position+limitZ);

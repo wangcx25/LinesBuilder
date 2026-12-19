@@ -64,6 +64,7 @@ function refreshRails(){
 // A station's role is a property of the outward physical track. Services
 // sharing the same first section through a Y junction use a single entry.
 function physicalRail(l,id){
+  if(l.sections)return physicalRail(id===l.a?l.sections[0]:l.sections.at(-1),id);
   const part=l.pieces&&(l.a===id?l.pieces[0]:l.pieces.at(-1));
   if(part)return allRails()[part.rail];
   return allRails().find(t=>t.a===l.a&&t.b===l.b||t.a===l.b&&t.b===l.a)||l
@@ -80,20 +81,46 @@ function stationAccess(l,id){
 }
 function transferAt(a,b){
   if(!a||!b||a.b!==b.a)return null;
-  const id=a.b,entry=stationAccess(a,id),exit=stationAccess(b,id);
+  const id=a.b,entry=stationAccess(a.sections?.at(-1)||a,id),exit=stationAccess(b.sections?.[0]||b,id);
   const reverse=entry.end.sign===exit.end.sign;
   const link=!reverse&&(entry.branch||exit.branch);
   const delta=exit.end.heading-entry.end.heading-Math.PI;
   const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
   return {id,entry,exit,reverse,link,turn,action:reverse?'换端':link?'联络线':'直通'}
 }
-function transferList(legs){
+// A run ends only at a passenger stop. Through stations are measured points
+// within the same run, so speed, scenery, braking and the clock stay continuous.
+function serviceRuns(segments,pass=[]){
+  if(!pass.length)return segments;
+  const result=[];
+  let first=0;
+  for(let i=1;i<=segments.length;i++){
+    if(i<segments.length&&pass.includes(i)&&!transferAt(segments[i-1],segments[i]).reverse)continue;
+    const sections=segments.slice(first,i);first=i;
+    if(sections.length===1){result.push(sections[0]);continue}
+    let len=0;
+    const points=[],via=[],forks=[],lengths=terrainNames.map(()=>0);
+    for(const [j,l] of sections.entries()){
+      if(j)via.push({id:l.a,d:len,before:sections[j-1],after:l});
+      for(let k=j?1:0;k<l.points.length;k++){
+        const p=l.points[k];points.push({...p,len:len+p.len})
+      }
+      for(const f of l.forks||[])forks.push({...f,d:f.d+len,entry:f.entry==null?null:f.entry+len,exit:f.exit==null?null:f.exit+len});
+      l.lengths.forEach((v,k)=>lengths[k]+=v);len+=l.len
+    }
+    result.push({a:sections[0].a,b:sections.at(-1).b,sections,len,via,forks,points,lengths})
+  }
+  return result
+}
+function transferList(legs,pass=[]){
   const rows=[];
   for(let i=1;i<legs.length;i++){
-    const {id,entry,exit,action}=transferAt(legs[i-1],legs[i]);
-    rows.push(towns[id].name+'　'+entry.end.letter+'进 '+exit.end.letter+'出 · '+action)
+    const {id,entry,exit,action,reverse}=transferAt(legs[i-1],legs[i]);
+    const through=pass.includes(i);
+    rows.push('<div><span>'+towns[id].name+'　'+entry.end.letter+'进 '+exit.end.letter+'出 · '+action+'</span>'+
+      btn(reverse?'必须停靠':through?'通过不停':'停靠','through-'+i,through,reverse)+'</div>')
   }
-  return rows.length?'<div class="transfers">'+rows.join('<br>')+'</div>':''
+  return rows.length?'<div class="transfers via"><small>点击中途站右侧按钮切换停靠或通过</small>'+rows.join('')+'</div>':''
 }
 function axisFor(id){
   return state.axes?.[id]??pendingAxes[id]??route?.ends?.[id]?.axis??suggestedAxis(id)

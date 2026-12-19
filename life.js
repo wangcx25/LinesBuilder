@@ -43,7 +43,7 @@ function routeLife(l){
     if(b-a<310)return;
     const prev=gates.at(-1)?.m??-4200;
     for(let m=max(a+154+r()*min(620,(b-a-310)*.72),prev+5360+r()*4120);m<b-140;m+=6440+r()*6020){
-      if(trip.works.height(m)<1.4&&abs(trip.grade(m/OPTICAL))<19)gates.push({m:round(m/3)*3,k:Math.floor(r()*40)})
+      if(trip.works.height(m)<1.76&&abs(trip.grade(m/OPTICAL))<19)gates.push({m:round(m/3)*3,k:Math.floor(r()*40)})
     }
   });
   runs((p,i)=>open(p.t)&&!hoods[i],(a,b)=>{
@@ -78,8 +78,9 @@ function routeLife(l){
   for(const {a,b,ramp} of trip.works.bridges){
     highlights.push(a-ramp*.52,a,b,b+ramp*.52)
   }
-  for(const home of [trip.traffic.start,trip.traffic.end])if(home.leads.length)
-    for(const d of [365,610,795,995])highlights.push(home===trip.traffic.start?d:total-d);
+  for(const v of trip.traffic.via)highlights.push(v.center-140,v.center,v.center+120);
+  for(const home of trip.traffic.homes)if(home.leads.length)
+    for(const d of [365,610,795,995])highlights.push(home.center+home.sense*d);
   highlights.sort((a,b)=>a-b);
   return {gates,boats,birds,roads,highlights,time:0,lastSound:-10}
 }
@@ -136,11 +137,13 @@ function updateLife(dt,rate){
   }
 }
 function localRoad(lane,m){
-  const d=min(m-lane.start,lane.end-m);
-  const taper=min(410,(lane.end-lane.start)*.42);
-  // Cubic approaches bend in from beyond the fields, then peel away again.
-  const bend=1-smooth(d/taper);
-  return {x:19+3.2*Math.sin(m*.006+lane.k)+154*bend,alpha:smooth(d/125)}
+  const {k,start,end}=lane,d=min(m-start,end-m),len=end-start;
+  const bendIn=1-smooth((m-start)/min(205+45*k,len*.44));
+  const bendOut=1-smooth((end-m)/min(490-42*k,len*.41));
+  const u=(m-start)/len;
+  const near=13+5.7*k+5*Math.sin(m*.004+k)+8*Math.sin(m*.0023+k*4)+
+    (u-.5)*16*Math.cos(k);
+  return {x:12+.5*(near-12+Math.hypot(near-12,4))+(116+14*k)*bendIn+(207-15*k)*bendOut,alpha:smooth(d/123)}
 }
 function lifeFrame(position,point){
   const {gates,boats,birds,roads,time}=trip.life;

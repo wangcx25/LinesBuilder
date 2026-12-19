@@ -35,11 +35,13 @@ function structures(l,base,traffic=null){
       lift[i]=max(lift[i],height*f);mix[i]=max(mix[i],smooth((ramp+140-d)/140))
     }
   }
-  if(traffic)for(const home of [traffic.start,traffic.end]){
+  if(traffic)for(const home of traffic.homes||[traffic.start,traffic.end]){
     if(!home.elevated)continue;
+    const center=home.center??(home===traffic.start?0:total),dir=home.sense??(home===traffic.start?1:-1);
     for(let i=0;i<=min(n,Math.ceil(1530/step));i++){
-      const j=home===traffic.start?i:n-i;
-      const d=home===traffic.start?j*step:total-j*step;
+      const j=round(center/step)+dir*i;
+      if(j<0||j>n)break;
+      const d=abs(j*step-center);
       lift[j]=max(lift[j],flyHeight(d));
       mix[j]=max(mix[j],smooth((1530-d)/120))
     }
@@ -52,6 +54,7 @@ function structures(l,base,traffic=null){
     }
   }
   flatten(0,585,215);flatten(total-585,total,215);
+  for(const v of traffic?.via||[])flatten(v.center-585,v.center+585,215);
   for(const s of tunnels)flatten(s.a,s.b,125);
   const sample=(arr,m)=>{
     const u=clamp(m/step,0,n),i=Math.floor(u);
@@ -63,7 +66,7 @@ function structures(l,base,traffic=null){
     const slope=(sample(lift,m+10)-sample(lift,m-10))/(20*.00175);
     return clamp(blend(base(d),slope,f),-24,24)
   };
-  const height=m=>(1-sample(flat,m))*1.25+sample(lift,m);
+  const height=m=>(1-sample(flat,m))*(1.25+.32*Math.sin(m*.0042)+.17*Math.sin(m*.012))+sample(lift,m);
   const stage=m=>{
     if(sample(lift,m)<.08)return '';
     const delta=sample(lift,m+8)-sample(lift,m-8);
@@ -71,9 +74,26 @@ function structures(l,base,traffic=null){
   };
   return {height,stage,grade,bridges,tunnels,flatten}
 }
+// The sunlit and shaded ballast faces have a fixed material profile.
+// Cache the albedo, strata and foot shadow, then project the variable width.
+function fillTexture(gravel){
+  const c=surface(320,512),g=c.getContext('2d');
+  for(let i=0;i<2;i++){
+    const y=i*256;
+    const light=g.createLinearGradient(i?0:320,0,i?320:0,0);
+    light.addColorStop(0,i?'#82765e':'#cfb998');
+    light.addColorStop(.23,i?'#685e4d':'#b19776');
+    light.addColorStop(.62,i?'#564f45':'#a39175');
+    light.addColorStop(.84,i?'#453f38':'#817460');
+    light.addColorStop(1,i?'#333b30':'#66674b');
+    g.fillStyle=light;g.fillRect(0,y,320,256);
+    g.globalAlpha=.27;g.drawImage(gravel,0,0,320,256,0,y,320,256);g.globalAlpha=1
+  }
+  return c
+}
 // Both edges use a stable rock face and a narrow light-catching shoulder.
 // The slope grows wider with fill height, but remains clear of the access road.
-function embankment(x,y,s,m,drop,gravel){
+function embankment(x,y,s,m,drop){
   const gap=trackGap(m);
   if(drop<.02&&gap===spacing)return;
   const face=min(3.25,drop*1.52)*s,edge=1.92*s,screen=Math.floor(m*4)%256;
@@ -82,9 +102,13 @@ function embankment(x,y,s,m,drop,gravel){
   for(const side of [-1,1]){
     const root=x+(side===1?0:-gap)*s,lip=root+side*edge;
     const width=max(1,round(face)),left=round(side<0?lip-face:lip);
-    box(left,y,width+1,1,side===1?'#81745d':'#675e4f');
-    ctx.globalAlpha=.27;ctx.drawImage(gravel,0,screen,320,1,left,y,width,1);ctx.globalAlpha=1;
-    box(lip+side*face*.83,y,side*face*.17,1,'#34443475');
+    const shade=side===1;
+    if(shade){
+      const shadow=face*(.63+.45*min(1,drop));
+      box(lip+face,y,shadow,1,'#1420294f');
+      box(lip+face+shadow,y,shadow*.28,1,'#16243529')
+    }
+    ctx.drawImage(scenery.fill,0,screen+(shade?256:0),320,1,left,y,width+1,1);
     box(lip-side*.21*s,y,side*.27*s,1,'#d2c6a8');
     box(lip+side*.08*s,y,side*.11*s,1,'#493f34')
   }
@@ -124,7 +148,7 @@ function industrialSites(l){
     const first=randomSite()<.5?1:-1;
     for(const side of [first,-first]){
       const fields=trip.fields[i][side===1?'right':'left'];
-      if(!fields.slice(0,4).every(f=>f.water>2&&f.t!==2)||trip.works.height(m)>1.4)continue;
+      if(!fields.slice(0,4).every(f=>f.water>2&&f.t!==2)||trip.works.height(m)>1.76)continue;
       const site={m,side,id:hood.id,kind:Math.floor(randomSite()*3)};
       list.push(site);
       const j=m/3;

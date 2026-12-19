@@ -46,10 +46,14 @@ function armCurve(main,spur,side){
   }
   return {...result,reason:'弯道净空不足'}
 }
-function junctionLayout(parent,at,branch){
+function junctionLayout(parent,at,branch,mask=3){
   const spur=armAt(branch,branch.points.length-1,-1);
   const sides=[-1,1].map(side=>armAt(parent,at,side));
   const links=sides.map((arm,i)=>armCurve(arm,spur,i?1:-1));
+  for(const [i,c] of links.entries()){
+    c.feasible=c.open;
+    if(c.feasible&&!(mask&(1<<i))){c.open=false;c.reason='未选建'}
+  }
   const open=links.filter(l=>l.open);
   const spread=open.reduce((n,l)=>n+l.main,0);
   const throat=max(0,...open.map(l=>l.spur)),cut=open.length?min(...open.map(l=>l.spur)):0;
@@ -57,21 +61,34 @@ function junctionLayout(parent,at,branch){
   return {links,spread,throat,cut,handed,heading:spur.heading,arms:sides.map(x=>x.heading),town:branch.a}
 }
 function proposedSwitch(l){
-  return l.layout??=junctionLayout(anchor.line,anchor.at,l)
+  return l.layout??=junctionLayout(anchor.line,anchor.at,l,anchor.mask)
 }
 function reserveSwitch(s,parent,branch){
-  const plan=s.layout=junctionLayout(parent,s.at,branch);
+  const plan=s.layout=junctionLayout(parent,s.at,branch,s.mask);
   const [a,b]=plan.links;
-  (parent.reserved??=[]).push([s.len-(a.main||0),s.len+(b.main||0)]);
+  (parent.reserved??=[]).push([s.len-(a.open?a.main:0),s.len+(b.open?b.main:0)]);
   branch.reserved=[[branch.len-plan.throat,branch.len]];
   branch.layout=plan;
   branch.drawUntil=branch.len-plan.cut
 }
-function junctionText(layout){
+function selectDirection(i){
+  if(!anchor||!route||route.b>=0)return;
+  const plan=proposedSwitch(route),link=plan.links[i];
+  if(!link.feasible){toast(link.reason+'，请调整接轨位置或支线走向');return}
+  undo.push({anchor,nodes:route.nodes});
+  anchor={...anchor,mask:(anchor.mask??3)^(1<<i)};
+  revise(route.nodes,false)
+}
+function junctionText(layout,edit=false){
   const {links,spread,town}=layout;
-  const rows=links.map(c=>'<div class="'+(c.open?'pass':'blocked')+'"><span>'+towns[town].name+' ↔ '+endpoint(c.to).name+'</span><b>'+
-    round(c.angle*180/Math.PI)+'° · '+(c.open?'可通行':c.reason)+'</b></div>');
-  return '<section class="directions"><strong>主线直通 · '+(!links.some(c=>c.open)?'支线无法接轨':links.every(c=>c.open)?'分合间距 '+round(spread*1000)+' 米':'仅一侧可接轨')+'</strong>'+rows.join('')+'</section>'
+  const rows=links.map((c,i)=>{
+    const name=towns[town].name+' ↔ '+endpoint(c.to).name;
+    const status=round(c.angle*180/Math.PI)+'° · '+(c.open?(edit?'已选建':'可通行'):c.reason);
+    const cls=c.open?'pass':c.feasible?'omit':'blocked';
+    if(edit)return '<button class="dirOption '+cls+'" data-action="direction-'+i+'" aria-pressed="'+c.open+'" '+(!c.feasible?'disabled':'')+'><span>'+(c.open?'☑ ':c.feasible?'☐ ':'× ')+name+'</span><b>'+status+'</b></button>';
+    return '<div class="'+cls+'"><span>'+name+'</span><b>'+status+'</b></div>'
+  });
+  return '<section class="directions"><strong>主线直通 · '+(!links.some(c=>c.open)?(links.some(c=>c.feasible)?'请勾选方向':'支线无法接轨'):links.every(c=>c.open)?'分合间距 '+round(spread*1000)+' 米':links.every(c=>c.feasible)?(edit?'已选建一侧':'已建一侧'):'仅一侧可接轨')+'</strong>'+rows.join('')+'</section>'
 }
 // Traversal is a function of both the incoming and outgoing arm. The two
 // parent arms are always connected. No U-turn at an unstaffed junction.
@@ -107,7 +124,20 @@ function describePass(move,start){
   }
   if(entry==null&&exit==null)return null;
   const d=((entry??exit)+(exit??entry))*.5;
-  return {id:home.id,name:home.name,d,entry,exit,side,dest:endpoint(otherId).name,
+  // The angle between the diverging tracks is the supplement of the
+  // approach angle. Keep both tips independent on asymmetric junctions.
+  const bend=c=>Math.PI-c.angle;
+  // Looking from the spur, compare the two actual connecting curves
+  // at equal distance from their common throat, before either straightens.
+  let splitAngle=0;
+  if(arc&&both){
+    const depth=min(arc.len,other.len)*.75;
+    const heading=c=>azimuth(c.points.at(-1),along(c,c.len-depth));
+    splitAngle=abs(signedAngle(heading(arc)-heading(other)))
+  }
+  const entryAngle=arc?(from?bend(arc):splitAngle):bend(link(from));
+  const exitAngle=arc?(to?bend(arc):splitAngle):bend(link(to));
+  return {id:home.id,name:home.name,d,entry,exit,entryAngle,exitAngle,side,dest:endpoint(otherId).name,
     move:!arc?'直行':from?'转线':'汇入'}
 }
 function assembleJourney(path,rails){
@@ -173,7 +203,7 @@ function traceJunction(c,p,X,Y,mini=false){
   const x=X(p.x),y=Y(p.y);
   for(const [i,l] of plan.links.entries())if(!l.open){
     const [dx,dy]=blockedOffset(plan,i),u=x+dx,v=y+dy;
-    c.save();c.fillStyle='#a13329';c.strokeStyle='#fff4dd';c.lineWidth=1.5;
+    c.save();c.fillStyle=l.feasible?'#6c7976':'#a13329';c.strokeStyle='#fff4dd';c.lineWidth=1.5;
     c.beginPath();c.arc(u,v,7,0,7);c.fill();c.stroke();
     c.beginPath();c.moveTo(u-2.8,v-2.8);c.lineTo(u+2.8,v+2.8);
     c.moveTo(u-2.8,v+2.8);c.lineTo(u+2.8,v-2.8);c.stroke();c.restore()
@@ -195,7 +225,7 @@ function junctionDiagram(plan){
     const h=arms[i],a=point(h,37),b=point(plan.heading,37);
     if(l.open)return '<path d="M'+a+' Q150,75 '+b+'" stroke="#63efd0" stroke-width="5" fill="none"/>';
     const [x,y]=point(h+signedAngle(plan.heading-h)/2,28);
-    return '<circle cx="'+x+'" cy="'+y+'" r="8" fill="#cc5037"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle">×</text>'
+    return '<circle cx="'+x+'" cy="'+y+'" r="8" fill="'+(l.feasible?'#75898c':'#cc5037')+'"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle">×</text>'
   }).join('');
   return '<svg class="junctionPlan" viewBox="0 0 300 152" aria-label="道岔方向示意图">'+rays+arcs+'</svg>'
 }
@@ -205,7 +235,7 @@ function inspectSwitch(s){
   info.classList.remove('guide');
   info.innerHTML=closeButton+'<h3>'+s.name+' · 互通方向</h3>'+junctionDiagram(p)+junctionText(p)+
     p.links.filter(l=>l.open).map(l=>row(endpoint(l.to).name+'方向联络线',round(l.len*1000)+' 米')).join('')+
-    '<p class="note">青色为可通方向，红叉表示无法直接转线。</p>'
+    '<p class="note">青色为可通方向，灰叉为未选建，红叉为无法接轨。</p>'
 }
 
 function hitSwitch(x,y){

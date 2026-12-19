@@ -47,7 +47,7 @@ function planBlocks(l){
       // Keep the entire footprint beyond the pavement, including on curved approaches.
       let setback=0;
       for(let d=0;d<=22;d+=2)setback=max(setback,side*roadAxis(m+d,side));
-      const near=setback+6.2+r()*1.6;
+      const near=setback+6.2+r()*2.8+16*noise(m,id*72+side,192)**2;
       let kind=r()<.64?amenities[seq[id]++%amenities.length]:'home';
       if(['fire','hospital','office','school','mall'].includes(kind)){
         if(services[id].has(kind)||level>.93&&['office','school','mall'].includes(kind)||pop<6&&kind==='mall')kind=['shop','home','estate','snack'][(m/3+id)%4];
@@ -260,7 +260,7 @@ function stationDistricts(l){
         const n=noise(m,side+id*9+tier,1);
         if(n>.57+pop*.024+level*.12||!tier&&!restricted&&m<total)continue;
         const width=11+5*n;
-        let near=(tier?74:22)+n*10;
+        let near=(tier?69:21)+n*(tier?40:19);
         for(const [a,b] of keep.sort((a,b)=>a[0]-b[0])){
           if(near<b&&near+width>a)near=b+1
         }
@@ -301,7 +301,9 @@ function drawDistrict(p,q,j,b){
     shape([a.x,a.y,c.x,c.y,c.x,c.y-height*q.s,a.x,a.y-h],style.shade);
     for(let k=1;k<height;k+=3.2)
       shape([a.x,a.y-k*p.s,c.x,c.y-k*q.s,c.x,c.y-(k+1.42)*q.s,a.x,a.y-(k+1.42)*p.s],'#384e5d');
-    box(left,a.y-h,width*p.s,max(1,.42*p.s),style.style==='frost'||trip.streetSky.snow>.2?'#f0f9ff':style.trim);
+    box(left,a.y-h,width*p.s,max(1,.42*p.s),style.trim);
+    ctx.save();ctx.globalAlpha*=settled(style.snow);
+    box(left,a.y-h,width*p.s,max(1,.42*p.s),'#f0f9ff');ctx.restore();
     box(left+width*.31*p.s,a.y-h-1.4*p.s,width*.33*p.s,1.4*p.s,style.shade)
   }else{
     cityBlock(a,c,side,id,j,width,floors);

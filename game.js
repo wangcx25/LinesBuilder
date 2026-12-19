@@ -14,11 +14,11 @@ nav.innerHTML=navNames.map((n,i)=>'<button title="'+n+'"><canvas data-art="'+art
 $$('[data-art]').forEach(c=>icon(c,c.dataset.art));
 for(let id of ['help','settings','center'])$('#'+id).innerHTML=svg(id);
 $('#region span').innerHTML=svg('arrow');
-const saveKey='linesbuilder.web.15',unit=.1;
+const saveKey='linesbuilder.web.16',unit=.1;
 function fresh(kind,seed=crypto.getRandomValues(new Uint32Array(1))[0],count=20,difficulty=1){
   return {gen:7,alignment:13,kind,seed,count,difficulty,services:[],serial:1,rate:20,cash:4200,stations:[],lines:[],trips:0,income:0,sound:true,won:false}}
 let state=null,persistent=true;
-try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.14')??localStorage.getItem('linesbuilder.web.13')??localStorage.getItem('linesbuilder.web.12')??localStorage.getItem('linesbuilder.web.6')??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
+try{let data=JSON.parse(localStorage.getItem(saveKey)??localStorage.getItem('linesbuilder.web.15')??localStorage.getItem('linesbuilder.web.14')??localStorage.getItem('linesbuilder.web.13')??localStorage.getItem('linesbuilder.web.12')??localStorage.getItem('linesbuilder.web.6')??localStorage.getItem('linesbuilder.web.5')??localStorage.getItem('linesbuilder.web.3'));if(data&&maps[data.kind]&&Number.isInteger(data.seed)&&Array.isArray(data.lines))state=data}catch{persistent=false}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(state));persistent=true}catch{persistent=false}}
 let timer;
 function toast(s){
@@ -412,7 +412,7 @@ function panel(){
     info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>'+km(work.len)+' · '+money(total)+'</p>'+actions(btn('展开报价','fold',true));return
   }
   info.innerHTML=closeButton+'<h3>'+label(l)+'</h3><p>'+(b<0?'新增双线 ':'全程 ')+km(work.len)+' · 最高海拔 '+peak+' 米</p><canvas id="profile"></canvas><div class="parts">'+types+'<span>单位 km</span></div>'+
-    axisEditor(a)+(b>=0?axisEditor(b):anchorReadout()+junctionText(proposedSwitch(l)))+
+    axisEditor(a)+(b>=0?axisEditor(b):anchorReadout()+junctionText(proposedSwitch(l),true))+
     row('铺轨及桥隧',money(work.price))+(b<0?row('无站三叉点','25 万'):'')+row('新建车站 × '+[a,b].filter(i=>i>=0&&!has(i)).length,money(n))+
     row('工程总价',money(total),'total')+
     '<p class="note">'+(l.problem?'':(isFinite(work.tightest)?'最小曲线半径 '+Math.floor(work.tightest*100)+' 米':'全线直行')+' · 站端直轨 200 米<br>')+'拖黄线加点。'+(b<0?'拖动黄圈选址，点击已建道岔查看互通方向。':!has(a)||!has(b)?'箭头旋转站场，每次 15°。':'')+'</p>'+
@@ -456,9 +456,9 @@ function dialog(title,html,canClose=true,plan=false){
   if(keep)fitWindow(modal)
 }
 modal.addEventListener('close',()=>{if(!modal.open)stopPlanning()});
-let draft=[],editing=-1,draftName='';
+let draft=[],draftPass=[],editing=-1,draftName='';
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const itinerary=ids=>ids.map(i=>towns[i].name).join(' → ');
+const itinerary=(ids,pass=[])=>ids.map((i,k)=>towns[i].name+(pass.includes(k)?'（通过）':'')).join(' → ');
 const validStops=ids=>ids.slice(1).every((n,i)=>pathFor(ids[i],n));
 function legsOf(ids){return validStops(ids)?ids.slice(1).map((n,i)=>oriented(ids[i],n)):[]}
 const lengthOf=legs=>legs.reduce((s,l)=>s+l.len,0);
@@ -469,8 +469,8 @@ function clockText(seconds){
   return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
 }
 function trips(i){
-  const list=state.services.map(({ids,name},k)=>
-    '<section class="service"><b>'+esc(name)+' · '+ids.length+' 站</b><p>'+itinerary(ids)+'</p>'+
+  const list=state.services.map(({ids,name,pass=[]},k)=>
+    '<section class="service"><b>'+esc(name)+' · 停 '+(ids.length-pass.length)+' 站</b><p>'+itinerary(ids,pass)+'</p>'+
       (validStops(ids)?'':'<p>道岔方向不通，请编辑停站顺序</p>')+
       actions(btn('编辑','change-'+k),btn('反向','service-'+k+'-1',false,!validStops(ids)),btn('出发','service-'+k,true,!validStops(ids)))+'</section>').join('');
   let options=rideList().map((l,k)=>{
@@ -482,17 +482,20 @@ function trips(i){
     (tracks.length?list+'<h3>单段驾驶</h3>'+options.join(''):'<p>请先建成铁路。至少有两段铁路共用车站时，就能开行跨越三座城镇的班次。</p>'));
 }
 function design(k=-1){
+  draftPass=state.services[k]?.pass?.slice()||[];
   editing=k;draft=state.services[k]?.ids.slice()||[];draftName=state.services[k]?.name||'客运 '+String(state.serial).padStart(3,'0');
   editor()
 }
 function editor(){
-  const last=draft.at(-1),legs=legsOf(draft);
+  const last=draft.at(-1),segments=legsOf(draft);
+  draftPass=draftPass.filter(k=>k>0&&k<segments.length&&!transferAt(segments[k-1],segments[k]).reverse);
+  const legs=serviceRuns(segments,draftPass);
   const available=state.stations.filter(i=>last==null?rideList().some(l=>l.a===i||l.b===i):pathFor(i,last));
   const chips=available.map(i=>btn(towns[i].name,'append-'+i)).join('');
   dialog('设计班次','<input id="serviceName" aria-label="班次名称" maxlength="20" value="'+esc(draftName)+'">'+
-    '<section class="service">'+(draft.length?itinerary(draft):'请选择始发站')+
-    '<p>'+draft.length+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p>'+(legs.length?'<small>各段限时　'+legs.map(l=>clockText(scheduled(l))).join(' / ')+'</small>':'')+'</section>'+
-    (validStops(draft)?transferList(legs):'<p>存在不通的道岔方向，请撤销末站并重新选站。</p>')+'<p>'+(draft.length?'点击地图或下方站名添加下一站，可折返':'可直接点地图上的绿色站名，或从下方选择')+'</p><div class="chips">'+chips+'</div>'+
+    '<section class="service">'+(draft.length?itinerary(draft,draftPass):'请选择始发站')+
+    '<p>停车 '+(draft.length-draftPass.length)+' 站 · '+km(lengthOf(legs))+' · 预计票款 '+money(legs.reduce((s,l)=>s+fare(l),0))+'</p>'+(legs.length?'<small>各段限时　'+legs.map(l=>clockText(scheduled(l))).join(' / ')+'</small>':'')+'</section>'+
+    (validStops(draft)?transferList(segments,draftPass):'<p>存在不通的道岔方向，请撤销末站并重新选站。</p>')+'<p>'+(draft.length?'点击地图或下方站名添加下一站，可折返':'可直接点地图上的绿色站名，或从下方选择')+'</p><div class="chips">'+chips+'</div>'+
     actions(btn('撤销末站','popstop',false,!draft.length),btn('反转站序','reverse',false,draft.length<2),btn('清空','clearStops'))+
     actions(btn('返回','trips'),btn('保存','store',false,draft.length<2||!validStops(draft)),btn('保存并发车','dispatch',true,draft.length<2||!validStops(draft)))+
     (editing>=0?'<p><button class="danger" data-action="deleteService">删除本班次</button></p>':''),true,true);
@@ -502,9 +505,9 @@ function editor(){
 function storeService(start){
   if(draft.length<2||!draft.slice(1).every((n,i)=>pathFor(draft[i],n)))return;
   const name=draftName.trim()||'客运 '+state.serial;
-  const entry={name,ids:draft.slice()};
+  const entry={name,ids:draft.slice(),pass:draftPass.slice()};
   if(editing>=0)state.services[editing]=entry;else {state.services.push(entry);state.serial++}
-  save();soundscape.cue('store');if(start){modal.close();stopPlanning();beginDrive(legsOf(entry.ids),name)}else trips()
+  save();soundscape.cue('store');if(start){modal.close();stopPlanning();beginDrive(serviceRuns(legsOf(entry.ids),entry.pass),name)}else trips()
 }
 $('#schedule').onclick=()=>trips();
 
@@ -592,9 +595,9 @@ $('#sound').onclick=toggleSound;$('#settings').onclick=settings;$('#region').onc
 $('#help').onclick=()=>dialog('站长手册',
   '<p><b>目标</b>　用有限经费连通全部 '+towns.length+' 座城镇。点击左上角地图名可查看进度。拖动地图平移，滚轮缩放。</p>'+
   '<p><b>勘探</b>　依次点选两座城镇，免费查看地形和报价。拖动黄线添加任意多个途经点，拖动圆点修改走向，点击圆点删除。收起报价并拖动空白地图可调整视野，可以避开昂贵的山地和河流。</p>'+
-  '<p><b>无站三叉点</b>　勘探或铺轨时，点击郊外已有铁路，再选另一座城镇。拖动黄圈沿线选址，黄线预览可建的联络线。每侧最多预留 1.05 公里，转弯半径至少 400 米。接轨另需 25 万，避开城镇、桥梁和隧道。点击已建道岔查看互通方向，青线可通，红叉禁止直接转线。按 V 观景，留意双线分岔和汇合。</p>'+
+  '<p><b>无站三叉点</b>　勘探或铺轨时，点击郊外已有铁路，再选另一座城镇。拖动黄圈沿线选址，点击方向按钮选择要修建的联络线，至少选一侧，既有主线始终直通。灰叉表示未选建，夹角过小或净空不足的方向无法选建。每侧最多预留 1.05 公里，转弯半径至少 400 米。接轨另需 25 万，避开城镇、桥梁和隧道。点击已建道岔查看互通方向，青线可通，红叉禁止直接转线。按 V 观景，留意双线分岔和汇合。</p>'+
   '<p><b>建设</b>　可先建站，再铺轨，也可在勘探后一起施工。已有车站可复用。每公里平原 13 万，草原 15 万，林地 19 万，丘陵 31 万，沙漠 27 万，冻土 39 万，湿地 36 万，双洞隧道合计 62 万，桥梁 47 万，跨海桥 76 万。每段桥隧另收 25 万，双洞按一段计算。</p>'+
-  '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
+  '<p><b>班次</b>　拖动标题可移动窗口，双击标题复位。点击「班次」设计行程，可直接点地图上的绿色站名，点击中途站的「停靠」可切换为「通过不停」，换端站必须停车。保存后可正向或反向驾驶。运行中可切换时间倍率。</p>'+
   '<p><b>驾驶</b>　选一条通车线路，按住 ↑ 加速、↓ 减速。到站停车可收取票款，人口和里程影响收益。天气根据沿途地形逐渐变化，换区间时延续。多次运营提高线路热度，站台客流随人口与热度变化。也可开启自动驾驶。资金不足时可重复运营。</p>'+
   '<p><b>声音</b>　设置里可以分开调节地图音乐和行车音效。点击喇叭或按 M 可切换静音。</p>'+
   '<p><b>车站与联络线</b>　建站前用 ↶ ↷ 调整站场方向，建成后固定。站台两端各预留 200 米共线直轨，最小转弯半径 400 米。红色预览表示空间不足，请移动途经点。线路沿 A 或 B 端接入，每端先接入的为主线，其余为支线。同端进出需停车换端，不同端主线间直通，进出支线会经过联络线。站台数量由接入线路数量决定。</p>'+
@@ -621,6 +624,7 @@ document.addEventListener('click',e=>{
   if(action==='close'){if(modal.open)dismiss();else setMode(mode);return}
   let [op,k,r]=action.split('-');
   switch(op){
+    case 'direction':selectDirection(+k);break;
     case 'leftAxis':changeAxis(+k,-1);break;
     case 'rightAxis':changeAxis(+k,1);break;
     case 'autoAxis':changeAxis(+k,0);break;
@@ -647,13 +651,20 @@ document.addEventListener('click',e=>{
     case 'append':draft.push(+k);editor();break;
     case 'popstop':draft.pop();editor();break;
     case 'clearStops':draft=[];editor();break;
-    case 'reverse':draft.reverse();editor();break;
+    case 'through':{
+      const i=+k;
+      draftPass=draftPass.includes(i)?draftPass.filter(n=>n!==i):[...draftPass,i];
+      editor();break
+    }
+    case 'reverse':draftPass=draftPass.map(i=>draft.length-1-i);draft.reverse();editor();break;
     case 'store':storeService(false);break;
     case 'dispatch':storeService(true);break;
     case 'deleteService':dialog('删除班次','<p>保留车站和铁路，仅删除此班次。</p>'+actions(btn('取消','trips'),btn('删除','confirmDelete',true)));break;
     case 'confirmDelete':state.services.splice(editing,1);save();trips();break;
     case 'service':{
-      const {ids,name}=state.services[k];if(!validStops(ids))return;modal.close();beginDrive(legsOf(+r?ids.slice().reverse():ids),name);break
+      const {ids,name,pass=[]}=state.services[k];if(!validStops(ids))return;
+      const segments=legsOf(+r?ids.slice().reverse():ids);
+      modal.close();beginDrive(serviceRuns(segments,+r?pass.map(i=>ids.length-1-i):pass),name);break
     }
     case 'leave':modal.close();endDrive();break;
     case 'again':modal.close();beginDrive(lastTrip.legs,lastTrip.name);break;

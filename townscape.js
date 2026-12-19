@@ -26,8 +26,8 @@ function localArchitecture(t){
 }
 function streetWeather(){
   const rain=weatherLevel('雨'),fog=weatherLevel('雾'),dust=weatherLevel('沙尘暴');
-  const snow=weatherLevel('雪')+weatherLevel('暴风雪');
-  return {rain,fog,dust,snow,lamps:sat(rain*.83+fog+snow*.84+dust*.72)}
+  const snowfall=weatherLevel('雪')+weatherLevel('暴风雪'),snow=trip.snowpack||0;
+  return {rain,fog,dust,snow,lamps:sat(rain*.83+fog+snowfall*.84+dust*.72)}
 }
 function townTree({style,snow:cover=0},x,y,h,k){
   if(style==='sand'){
@@ -50,12 +50,7 @@ function townTree({style,snow:cover=0},x,y,h,k){
     ctx.restore();return
   }
   const fir=['hill','frost','fir'].includes(style);
-  const snow=max(cover,style==='frost'?.72:0,trip.streetSky.snow);
-  const tree=pic=>ctx.drawImage(pic,x-h*.4,y-h*.96,h*.8,h);
-  if(snow<.98)tree(fir||snow>.2?scenery.fir:scenery.oak);
-  if(snow>.02){
-    ctx.save();ctx.globalAlpha*=snow;tree(scenery.snowFir);ctx.restore()
-  }
+  snowSprite(fir?scenery.fir:scenery.oak,scenery.snowFir,settled(cover),x-h*.4,y-h*.96,h*.8,h)
 }
 function townRoof(p,q,side,district,width,floors,j){
   const {style,trim,roof}=district,{snow,rain,dust,lamps}=trip.streetSky;
@@ -80,7 +75,7 @@ function townRoof(p,q,side,district,width,floors,j){
       box(x+a*.47,y-2.81*p.s,side*3.79*p.s,.27*p.s,'#924e36')
     }else box(x+a*.24,y-1.65*p.s,a*.35,p.s*1.1,'#9a9f9e')
   }
-  const frost=max(district.snow||0,style==='frost'?.55:0,snow);
+  const frost=settled(district.snow||0);
   if(frost>.01){
     ctx.save();ctx.globalAlpha*=frost;
     if(gable)shape(slope,'#e6f2ff');
@@ -123,7 +118,7 @@ function weatheredStreet(strip,{style,sun,snow:local=0},m){
   for(const s of [-1,1]){
     strip(s*2.85,s*4.39,sun);
     overlay(s*2.64,s*4.3,'#5c6c75',rain*.68);
-    const cover=max(snow,local*.72);
+    const cover=settled(local)*.84;
     overlay(s*(2.21+.16*Math.sin(m*.09)),s*4.4,'#f2f8ff',cover);
     overlay(s*.27,s*2.37,'#cedfe9',snow*.53);
     for(const r of [.82,1.81])overlay(s*r,s*(r+.22),'#44515d',snow*.79);
@@ -137,7 +132,7 @@ function streetVerge(hood,y,w,idx,f){
   const a=trip.relief[idx],b=trip.relief[idx+1]||a;
   const cover=k=>.5*blend(a[0][k]+a[1][k],b[0][k]+b[1][k],f);
   const weight=smooth(hood.level*3.2);
-  const frost=max(cover('snow')*.81,snow);
+  const frost=settled(cover('snow'))*.34;
   const sand=max(cover('sand')*.84,dust);
   if(frost+rain+sand<.01)return;
   for(const [opacity,color] of [[rain*.36,'#233e45'],[sand,'#d9b377'],[frost,'#e1ebef']]){

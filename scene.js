@@ -126,11 +126,28 @@ function groundTexture(grass=false){
 }
 // Four times v0.5's optical flow. Physics and timetable still use route kilometres.
 const OPTICAL=3680,limitZ=470;
+// Bake the contact shadows, sleeper and rail head together for ordinary track.
+// Points and crossings still composite the individual rails in depth order.
+function railTexture(gravel){
+  const tile=surface(640,768),g=tile.getContext('2d'),px=640/3.56;
+  for(let band=0;band<3;band++){
+    const row=band*256;
+    g.drawImage(gravel,0,row);
+    const strip=(u,width,c)=>{g.fillStyle=c;g.fillRect(320+(u-width*.5)*px,row,width*px,256)};
+    if(band)strip(0,2.54,band===2?'#46413e':'#aaa69c');
+    for(const u of [-.755,.755]){
+      if(band)strip(u,.34,'#524739');
+      strip(u,.186,'#473930');strip(u,.119,'#7e6552');
+      strip(u,.083,'#b3bab9');strip(u-.024,.024,'#f3f1df')
+    }
+  }
+  return tile
+}
 function prepareScene(){
   rng=random(state.seed^5245);
   if(scenery.seed!==state.seed||scenery.atlas?.towers.length!==towns.length){
-    scenery.sky=panorama(2100,520);scenery.gravel=groundTexture();scenery.grass=groundTexture(true);
-    scenery.fir=foliage('fir');scenery.oak=foliage('oak');scenery.snowFir=snowyPine();scenery.bank=bankTexture();
+    scenery.sky=panorama(2100,520);scenery.gravel=groundTexture();scenery.rail=railTexture(scenery.gravel);scenery.fill=fillTexture(scenery.gravel);scenery.grass=groundTexture(true);
+    scenery.fir=foliage('fir');scenery.oak=foliage('oak');scenery.snowFir=snowyTree(scenery.fir);scenery.snowOak=snowyTree(scenery.oak);scenery.bank=bankTexture();
     scenery.houses=Array.from({length:16},(_,i)=>facade(i));scenery.atlas=districtAtlas();scenery.seed=state.seed
   }
   let l=trip.l;
@@ -153,7 +170,8 @@ function prepareScene(){
     return nearest?{id:nearest.id,level}:null
   });
   trip.styles=towns.map(localArchitecture);
-  trip.relief=planRelief(l);
+  trip.relief=planRelief(l);trip.horizon=null;
+  trip.fields.forEach((field,i)=>field.frost=.5*(trip.relief[i][0].snow+trip.relief[i][1].snow));
   trip.streets=planStreets(l);trip.mileage=streetMileage(trip.traffic.total);
   trip.corridor=corridorPlan(l);
   trip.details=districtPlan(l);
@@ -164,6 +182,7 @@ function prepareScene(){
   trip.plants=industrialSites(l);
   trip.blocks=planBlocks(l);trip.infill=stationDistricts(l);
   trip.life=routeLife(l);
+  trip.banks=new Map();
   for(const g of trip.life.gates)trip.works.flatten(g.m-12,g.m+12,102);
   // Project horizontal alignment with a smoothed heading to avoid jumps at sample boundaries.
   let angles=[];
@@ -195,7 +214,7 @@ function drawDrive(){
     const k=clamp(z*.1,0,bends.length-1),i=Math.floor(k);
     return bends[i]+((bends[i+1]??bends[i])-bends[i])*(k-i)
   };
-  const curve=new Float32Array(limitZ+3),rise=new Float32Array(limitZ+3),theta=angle(position);
+  const curve=new Float32Array(limitZ+3),rise=new Float32Array(limitZ+3),shift=new Float32Array(limitZ+3),theta=angle(position);
   // Station turnout and roadbed are evaluated at world distances, independent of frame rate.
   const originShift=runningOffset(position);
   const yaw=(runningOffset(position+2)-originShift)/2;
@@ -204,6 +223,7 @@ function drawDrive(){
   rows[0]=h*10;
   for(let j=1;j<curve.length;j++){
     curve[j]=curve[j-1]+clamp(angle(position+j)-theta,-.38,.38)*.62-yaw;
+    shift[j]=runningOffset(position+j)-originShift;
     rise[j]=rise[j-1]+trip.grade(d+j/OPTICAL)*.00175;
     // Inverse perspective for the scanline ground. Clamp distant crests to prevent folding.
     rows[j]=min(rows[j-1]-.001,horizon+(eye-rise[j])*F/j);
@@ -211,7 +231,7 @@ function drawDrive(){
   }
   function point(z){
     z=clamp(z,near,limitZ);
-    const s=F/z,i=Math.floor(z),cross=runningOffset(position+z)-originShift;
+    const s=F/z,i=Math.floor(z),cross=blend(shift[i],shift[i+1],z-i);
     return {x:half+(blend(curve[i],curve[i+1],z-i)+cross)*s,y:blend(rows[i],rows[i+1],z-i),s,z}
   }
   function groundPoint(z){
@@ -219,7 +239,7 @@ function drawDrive(){
     p.y=blend(groundRows[i],groundRows[i+1],p.z-i);
     return p
   }
-  skyline(w,h,F,rows[limitZ],theta+yaw);
+  if(!trip.spans.some(s=>s.a<=position&&s.b>position+limitZ))skyline(w,h,F,rows[limitZ],theta+yaw);
   // Project the ridge well beyond the limit for catenary and track details.
   const approach=trip.spans.find(s=>s.b>position&&s.a<position+2650);
   if(approach&&approach.a-position>=limitZ){
@@ -264,11 +284,15 @@ function drawDrive(){
       ctx.drawImage(grass,round((640-span)*.5),screen,span,1,0,y,w,1);
       ctx.globalAlpha=1
     }
+    if(surfaceType!==2){
+      const cold=settled(blend(field.frost,next.frost,f));
+      if(cold>.002){ctx.globalAlpha=cold*.94;box(0,y,w,1,'#e2edf2');ctx.globalAlpha=1}
+    }
     if(trip.neighborhoods[idx])streetVerge(trip.neighborhoods[idx],y,w,idx,f);
     if(surfaceType!==2)waterRow(gp,y,gm,screen,gravel,groundRows[limitZ]);
     if(t===2)box(x-12.6*s,y,16*s,1,'#3a3c3c');
     else if(t===3||t===9||elevatedAt(m)>.25)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
-    else embankment(x,y,s,m,trip.works.height(m),gravel);
+    else embankment(x,y,s,m,trip.works.height(m));
     if(y<=y0+1)continue;
     if(t!==2&&s>1.4){
       ctx.globalAlpha=.45;
@@ -292,30 +316,38 @@ function drawDrive(){
         if(!f.fly||delta<345||delta>1404)offsets.unshift(forkAxis(f,delta,1))
       }
     }
-    for(const lateral of offsets){
-      const center=x+lateral*s;
-      if(center+a<0||center-a>w)continue;
-      if(deck){
-        box(center-1.23*s,y,s*2.46,1,abs(m-deck.m)%1.5<.088?'#474d50':'#858681');
-        for(const sign of [-1,1])box(center+(sign*.755-.143)*s,y,.286*s,1,'#272e30')
-      }else ctx.drawImage(gravel,0,screen,640,1,round(center)-a,y,a*2,1);
-    }
-    for(const lateral of offsets){
-      const u=center=>center*s+x;
-      if(abs(x+lateral*s-half)>half+a)continue;
-      const sleeper=m%.67;
-      if(!deck&&sleeper<.25)box(u(lateral-1.27),y,s*2.54,1,sleeper<.042?'#46413e':'#aaa69c')
-    }
-    for(const lateral of offsets){
-      const center=x+lateral*s;
-      if(center+a<0||center-a>w)continue;
-      for(const side of [-1,1]){
-        const u=center+side*s*.755;
-        if(!deck&&m%.67<.25)box(u-.17*s,y,.34*s,1,'#524739');
-        box(u-.088*s,y,.176*s+1,1,'#473930');
-        box(u-.056*s,y,.113*s+1,1,'#7e6552');
-        box(u-.038*s,y,.077*s+1,1,'#b3bab9');
-        box(u-.035*s,y,.022*s+1,1,'#f3f1df')
+    if(!deck&&offsets.length===2&&s>=21){
+      const phase=m%.67,row=screen+(phase<.042?512:phase<.25?256:0);
+      for(const lateral of offsets){
+        const center=x+lateral*s;
+        if(center+a>=0&&center-a<=w)ctx.drawImage(scenery.rail,0,row,640,1,center-s*1.78,y,s*3.56,1)
+      }
+    }else{
+      for(const lateral of offsets){
+        const center=x+lateral*s;
+        if(center+a<0||center-a>w)continue;
+        if(deck){
+          box(center-1.23*s,y,s*2.46,1,abs(m-deck.m)%1.5<.088?'#474d50':'#858681');
+          for(const sign of [-1,1])box(center+(sign*.755-.143)*s,y,.286*s,1,'#272e30')
+        }else ctx.drawImage(gravel,0,screen,640,1,round(center)-a,y,a*2,1);
+      }
+      for(const lateral of offsets){
+        const u=center=>center*s+x;
+        if(abs(x+lateral*s-half)>half+a)continue;
+        const sleeper=m%.67;
+        if(!deck&&sleeper<.25)box(u(lateral-1.27),y,s*2.54,1,sleeper<.042?'#46413e':'#aaa69c')
+      }
+      for(const lateral of offsets){
+        const center=x+lateral*s;
+        if(center+a<0||center-a>w)continue;
+        for(const side of [-1,1]){
+          const u=center+side*s*.755;
+          if(!deck&&m%.67<.25)box(u-.17*s,y,.34*s,1,'#524739');
+          box(u-.088*s,y,.176*s+1,1,'#473930');
+          box(u-.056*s,y,.113*s+1,1,'#7e6552');
+          box(u-.038*s,y,.077*s+1,1,'#b3bab9');
+          box(u-.035*s,y,.022*s+1,1,'#f3f1df')
+        }
       }
     }
     if(t===2){
@@ -344,8 +376,8 @@ function drawDrive(){
     let t=terrainAt(z);if(t===2)continue;
     const rail=point(z);
     let p=groundPoint(z),{x,y,s}=p;
-    const m=j*3,yard=yardAt(m),from=m<trip.traffic.start.extent,to=abs(z-remain)<trip.traffic.end.extent;
-    const station=from||to,hood=trip.neighborhoods[indexAt(z)];
+    const m=j*3,yard=yardAt(m),from=yard.home===trip.traffic.start;
+    const station=yard.distance<yard.home.extent,hood=trip.neighborhoods[indexAt(z)];
     ctx.globalAlpha=smooth((limitZ-z)/190)*(.99-.23*(z/limitZ)**2);
     const actors=frameLife.actors.get(j);
     const overWater=t===3||t===9;
@@ -353,13 +385,11 @@ function drawDrive(){
     const fork=forks.find(f=>m>=f.lo&&m<=f.hi);
     const roadBridge=bridges.find(b=>round((b.m+10)/3)===j);
     const viaduct=yard.home.elevated&&flyHeight(yard.distance)>.25;
-    const clipped=viaduct||(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
+    const clipped=viaduct||(!hood&&!overWater&&trip.works.height(m)>1.76)||actors?.some(a=>a.type==='boat');
     if(clipped){ctx.save();ctx.clip(outsideRail,'evenodd')}
     const clearSpan=bridges.some(b=>abs(b.m-m)<23);
     if(!overWater&&j%2===0&&z+6<limitZ){
-      const free=!fork&&!hood&&!viaduct&&!clearSpan&&!fastRoad&&!yard.home.leads.some(b=>yard.distance<b.reach)&&
-        !frameLife.nearGates.some(g=>abs(m-g.m)<44)&&!frameLife.rural(m,-1)&&!frameLife.rural(m,1);
-      hillsAt(j,z,groundPoint,free)
+      hillsAt(j,z,groundPoint)
     }
     if(hood&&!overWater){
       const infill=trip.infill.get(j);
@@ -385,19 +415,18 @@ function drawDrive(){
         const u=side*(32+noise(j,side,7)*32),d=(m-fork.m)*(fork.forward?1:-1);
         if(d>0&&(abs(u-forkAxis(fork,d,0))<28||abs(u-forkAxis(fork,d,1))<28)||trip.fields[indexAt(z)][side===1?'right':'left'][1].water<1)continue;
         const size=(8+noise(side,j,2)*6)*s;
-        if(t===6)ctx.drawImage(scenery.snowFir,x+u*s-size*.33,y-size,.66*size,size);
-        else if(t!==5)ctx.drawImage(woodland(j,trip.streetSky.snow>.5||trip.fields[indexAt(z)][side>0?'right':'left'][1].t===6),x+u*s-size*1.8,y-size,size*3.6,size)
+        if(t!==5)drawWoods(j,snowAt(m,side),x+u*s-size*1.8,y-size,size*3.6,size)
       }
       countrySwitch(fork,m,point,position,j,groundPoint)
     }
     if(roadBridge)expressBridge(roadBridge,point,position);
-    if(yard.home.leads.length&&m<trip.traffic.total){
+    if(yard.home.leads.length&&(m<trip.traffic.total||yard.home===trip.traffic.beyond)){
       if(!hood&&yard.distance>395&&yard.distance<1260&&j%8===0){
         for(const side of [-1,1]){
           const shift=side*(75+noise(j,side,7)*52);
           if(yard.home.leads.some(b=>abs(shift-leadAxis(b,m))<32))continue;
           const size=(9+noise(j,side,1)*9)*s;
-          ctx.drawImage(woodland(j,t===6||trip.fields[indexAt(z)][side===1?'right':'left'][2].t===6),x+shift*s-size*2,y-size,size*4,size)
+          drawWoods(j,snowAt(m,side),x+shift*s-size*2,y-size,size*4,size)
         }
       }
       branchingRails(rail,point,groundPoint,m,yard,j)
@@ -450,8 +479,8 @@ function drawDrive(){
         if(fastRoad?.side===side){
           motorwaySlice(fastRoad,j,rapid,groundPoint,position);continue
         }
-        if(t===0)farmland(sideP,sideQ,side,m,bands,j);
         const lane=frameLife.rural(m,side);
+        if(t===0)farmland(sideP,sideQ,side,m,bands,j,lane);
         if(lane){
           countryRoad(p,groundPoint(z+3),side,m,lane);
           if(actors)for(const actor of actors)if(actor.lane===lane)drawStreetActor(actor,position,groundPoint);
@@ -464,9 +493,9 @@ function drawDrive(){
           if(t===0&&noise(j,side*8,14)<.48)continue;
           if(q<(t===0?.72:.2)&&t!==1||bands[min(4,k+1)].water<0||bands[0].water<0)continue;
           let size=s*(3.6+5*q)*(t===6?.6:1),u=x+side*s*(4.7+k*8+noise(j*7,k,1)*(t===0?4:9));
-          if(u<-size||u>w+size||bank.hill>.5&&t===6&&k>0)continue;
+          if(u<-size||u>w+size||bank.hill>.5&&t===6&&k>0||lane&&abs(abs(u-x)/s-localRoad(lane,m).x)<6)continue;
           ctx.fillStyle='#1e291f55';ctx.beginPath();ctx.ellipse(u-size*.2,y,size*.46,size*.064,0,0,7);ctx.fill();
-          ctx.drawImage(t===6||bands[min(4,k+1)].t===6||trip.streetSky.snow>.55?scenery.snowFir:q<.59?scenery.fir:scenery.oak,u-size*.4,y-size*.95,size*.8,size)
+          snowSprite(t===6||q<.59?scenery.fir:scenery.oak,scenery.snowFir,snowAt(m,side),u-size*.4,y-size*.95,size*.8,size)
         }
         if(t===8){
           for(let k=1;k<6;k++){

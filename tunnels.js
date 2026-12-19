@@ -46,13 +46,17 @@ function mountainFace(span){
       for(let n=0;n<count;n++){
         const y=top+height*(n===0?.015:r());
         if(abs(u)<.51&&y>h-54||r()>.29+pines*.32)continue;
-        pine.push({x,y,size:4+r()*15+9*(y-top)/h,cold:cold>.42||z>1300})
+        pine.push({x,y,size:4+r()*15+9*(y-top)/h,cold:max(cold,smooth((z-1120)/360))})
       }
     }
   }
   g.putImageData(img,0,0);
-  for(const {x,y,size,cold} of pine.sort((a,b)=>a.y-b.y))
-    g.drawImage(cold?scenery.snowFir:scenery.fir,x-size*.37,y-size*.87,size*.74,size);
+  for(const {x,y,size,cold} of pine.sort((a,b)=>a.y-b.y)){
+    g.globalAlpha=1;
+    g.drawImage(scenery.fir,x-size*.37,y-size*.87,size*.74,size);
+    g.globalAlpha=cold;
+    g.drawImage(scenery.snowFir,x-size*.37,y-size*.87,size*.74,size)
+  }
   const biome=habitat[cell(p.x,p.y)];
   return {canvas,cold:biome===6,dry:biome===5}
 }
@@ -89,7 +93,7 @@ function lining(p,q,color){
 }
 function portalWall(front,mate,rock,id){
   const {x,y,s}=front,left=mate.x;
-  const frost=rock.cold||trip.streetSky.snow>.25;
+  const frost=rock.cold;
   const tone=rock.dry?['#deb579','#bf9464','#886848']:frost?['#aebbc1','#899ca8','#515f68']:['#bab9ab','#8c8b7f','#55594f'];
   ctx.save();
   ctx.beginPath();
@@ -128,7 +132,9 @@ function portalWall(front,mate,rock,id){
       ctx.fillText('隧道 '+id+' · '+(i?'右线':'左线'),u,y-8.28*s,3.3*s)
     }
   }
-  box(left-5.11*s,y-9.15*s,x-left+10.22*s,.26*s,frost?'#f6fdff':'#dad6c6')
+  box(left-5.11*s,y-9.15*s,x-left+10.22*s,.26*s,'#dad6c6');
+  ctx.save();ctx.globalAlpha*=settled(frost?1:0);
+  box(left-5.11*s,y-9.15*s,x-left+10.22*s,.26*s,'#f6fdff');ctx.restore()
 }
 // The left bore is visible from the approach only. Its wall masks any
 // opposing train and wires as soon as the cab passes into the right bore.

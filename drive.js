@@ -43,10 +43,13 @@ function arrival(){
   trip.loss+=fare(l)-reward;trip.late+=Number(delay>0);trip.fast+=Number(fast);
   trip.reports.push(row(towns[l.b].name+' · '+note,'+'+money(reward)));
   trip.d=l.len;trip.v=0;trip.paid+=reward;trip.completed+=l.len;
-  const line=existing(l.a,l.b);
-  if(line)line.runs=(line.runs||0)+1;
-  else if(l.forks?.length){
-    const key=pairKey(l.a,l.b),runs=state.branchRuns??={};runs[key]=(runs[key]||0)+1
+  for(const section of l.sections||[l]){
+    const line=existing(section.a,section.b);
+    if(line)line.runs=(line.runs||0)+1;
+    else if(section.forks?.length){
+      const key=pairKey(section.a,section.b),runs=state.branchRuns??={};
+      runs[key]=(runs[key]||0)+1
+    }
   }
   state.cash+=reward;state.income+=reward;pressed.clear();soundscape.cue('arrive');
   if(trip.index<trip.legs.length-1){
@@ -59,7 +62,7 @@ function arrival(){
     return
   }
   state.trips++;save();endDrive();
-  dialog('抵达'+towns[l.b].name+'站','<p>'+esc(trip.name)+' · '+(trip.legs.length+1)+' 站。'+(trip.loss?'晚点 '+trip.late+' 段，超速 '+trip.fast+' 段。':'全程准时，平稳进站。')+'</p>'+trip.reports.join('')+row('扣款合计',money(trip.loss))+row('运行里程',km(trip.total))+row('全程票款','+ '+money(trip.paid))+row('可用资金',money(state.cash))+
+  dialog('抵达'+towns[l.b].name+'站','<p>'+esc(trip.name)+' · '+(trip.legs.length+1)+' 个停靠站。'+(trip.loss?'晚点 '+trip.late+' 段，超速 '+trip.fast+' 段。':'全程准时，平稳进站。')+'</p>'+trip.reports.join('')+row('扣款合计',money(trip.loss))+row('运行里程',km(trip.total))+row('全程票款','+ '+money(trip.paid))+row('可用资金',money(state.cash))+
     actions(btn('返回地图','continue'),btn('再开一趟','again',true)),false)
 }
 function depart(){
@@ -152,12 +155,13 @@ function tick(now){
   const passing=trip.forks.find(f=>f.m-trip.d*OPTICAL<480&&f.m-trip.d*OPTICAL> -125);
   const between=trip.forks.find(f=>!f.forward&&f.gap>0&&trip.d*OPTICAL>f.m-f.gap&&trip.d*OPTICAL<f.m);
   const crossingRoad=trip.corridor.crossings.find(b=>b.m-trip.d*OPTICAL<295&&b.m-trip.d*OPTICAL>-20);
-  const status=passing?passing.name+' '+switchStage(passing,trip.d*OPTICAL):between?'距汇合 '+round((between.d-trip.d)*1000)+' m':crossingRoad?crossingRoad.code+' 高速跨线':isIce(t.x,t.y)?'冰封水域':fly?(yard.distance<740||yard.distance>1010?(grade>0?'联络线上桥':'联络线下桥'):'跨越正线'):yard.home.swap&&yard.distance<=yard.home.extent?'换端 · 左侧站台':connecting?yard.home.port+'端支线联络线':trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':yard.distance<yard.home.extent+244?yard.home.port+'端'+(yard.home.branch?'支线':'主线')+' · '+platformNo+'台':terrainNames[t.t]);
+  const via=trip.traffic.via.find(h=>h.center-trip.d*OPTICAL> -210&&h.center-trip.d*OPTICAL<1550);
+  const status=via?'通过 '+towns[via.id].name+' · 不停车':passing?passing.name+' '+switchStage(passing,trip.d*OPTICAL):between?'距汇合 '+round((between.d-trip.d)*1000)+' m':crossingRoad?crossingRoad.code+' 高速跨线':isIce(t.x,t.y)?'冰封水域':fly?(yard.distance<740||yard.distance>1010?(grade>0?'联络线上桥':'联络线下桥'):'跨越正线'):yard.home.swap&&yard.distance<=yard.home.extent?'换端 · 左侧站台':connecting?yard.home.port+'端支线联络线':trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':yard.distance<yard.home.extent+244?yard.home.port+'端'+(yard.home.branch?'支线':'主线')+' · '+platformNo+'台':terrainNames[t.t]);
   $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
   const time=$('#trip em');
   time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · '+trip.traffic.end.port+'端进 '+trip.traffic.end.platform+' 台';
   time.classList.toggle('late',elapsed>limit);
-  $('#speed').textContent=round(v);$('#trip span').textContent='距下一站 '+km(remain);
+  $('#speed').textContent=round(v);$('#trip span').textContent='距'+(l.via?'停靠站 '+towns[l.b].name:'下一站')+' '+km(remain);
   $('#trip i').style.width=(trip.completed+(trip.waiting?0:trip.d))/trip.total*100+'%';
   $$('[data-key]').forEach(b=>b.classList.toggle('on',b.dataset.key==='up'?power:brake));
   drawDrive();gauge();drawLocator();driveFrameId=requestAnimationFrame(tick)

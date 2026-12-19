@@ -31,7 +31,9 @@ function districtAtlas(){
     const r=random(834+k);
     for(let a=0;a<110;a++){
       const x=r()*713,h=(48+83*r())*(1-abs(x/715-.5)*.55);
-      ctx.drawImage(snow?scenery.snowFir:k===0||k===2&&r()<.52?scenery.fir:scenery.oak,x,150-h,h*.78,h*1.09)
+      const fir=k===0||k===2&&r()<.52;
+      const tree=fir?(snow?scenery.snowFir:scenery.fir):(snow?scenery.snowOak:scenery.oak);
+      ctx.drawImage(tree,x,150-h,h*.78,h*1.09)
     }
     return c
   });
@@ -40,10 +42,10 @@ function districtAtlas(){
 }
 function distantDistricts(w,F,y,origin,cs,sn){
   const layers=[];
-  function add(x,z,pic,width,height,tint){
+  function add(x,z,pic,width,height,tint,snow=0,frozen=null){
     if(z<1.5||z>151||abs(x)>z*w/(2*F)+width)return;
     const s=F/z,opacity=smooth((z-1.5)/4)*smooth((151-z)/96)*tint;
-    if(opacity>.015)layers.push({x:w*.5+x*s,z,pic,width:width*s,height:height*s,opacity})
+    if(opacity>.015)layers.push({x:w*.5+x*s,z,pic,width:width*s,height:height*s,opacity,snow,frozen})
   }
   for(const t of towns){
     const a=t.x-origin.x,b=t.y-origin.y,z=a*cs+b*sn;
@@ -65,13 +67,18 @@ function distantDistricts(w,F,y,origin,cs,sn){
       const i=cell(u*4,v*4),type=land[i],k=noise(u*7,v*7,1);
       if(abs(u*4-W/2)>=MW*.5-1||abs(v*4-H/2)>=MH*.5-1||water[i]<1)continue;
       if(habitat[i]!==5&&(type===1||type===4||type===0&&k>.62||type===8&&k>.94||type===6&&k>.64))
-        add(x,z,woodland(Math.floor(k*3.99),coldField[i]||trip.streetSky.snow>.55),min(z*.82,5.6),min(.21+k*.29,z*.062),.74*smooth((55-z)/20))
+        {
+          const j=Math.floor(k*3.99);
+          let cold=0;
+          for(const step of [0,3,-3,MW*3,-MW*3])cold+=coldField[i+step]||0;
+          add(x,z,woodland(j,false),min(z*.82,5.6),min(.21+k*.29,z*.062),.74*smooth((55-z)/20),settled(cold/5),woodland(j,true))
+        }
     }
   }
   ctx.save();
   for(const a of layers.sort((a,b)=>b.z-a.z)){
     ctx.globalAlpha=a.opacity;
-    ctx.drawImage(a.pic,a.x-a.width/2,y-a.height,a.width,a.height+1)
+    snowSprite(a.pic,a.frozen,a.snow,a.x-a.width/2,y-a.height,a.width,a.height+1)
   }
   ctx.restore()
 }
@@ -110,7 +117,10 @@ function districtPlan(l){
         if(roll<.31)for(let j=0,count=7+Math.floor(r()*9);j<count;j++)place('herd',x+r()*17,r()*56-28,(cattle?4:0)+Math.floor(r()*4));
         if(roll>.925)place('mill',49+r()*53,0,r()*6)
       }else if(t===0||bands[1].t===0){
-        if(roll<.146)for(let j=0;j<7;j++)place('village',24+r()*46,j*11-37,Math.floor(r()*5));
+        if(roll<.19){
+          const start=18+113*r(),tilt=(r()-.5)*8;
+          for(let j=0;j<7;j++)place('village',max(17,start+tilt*(j-3)+r()*14),j*13-37,Math.floor(r()*5))
+        }
         if(roll>.58&&roll<.672)place('mill',32+r()*58,0,r()*6);
 
       }
@@ -124,23 +134,35 @@ function districtPlan(l){
   return plan
 }
 // Road and field edges follow the same perspective as the track.
-function farmland(p,q,side,m,bands,j){
+function farmland(p,q,side,m,bands,j,lane){
   const n=Math.floor(m/222),col=noise(n*4,side*17,1);
   if(col<.45)return;
   const colors=['#b9ab59','#99a64a','#d9b360','#899743','#abc16b','#c9bd76'];
+  const tilt=(noise(n,side*8,1)-.5)*.36,offset=9+noise(n+9,side,1)*32;
+  const start=offset+abs(tilt)*111+tilt*(m%222-111);
+  const edge=lane?localRoad(lane,m).x:Infinity,visibility=1-.94*snowAt(m,side);
   function patch(a,b,c){
-    shape([p.x+p.s*a*side,p.y,p.x+p.s*b*side,p.y,q.x+q.s*b*side,q.y-.5,q.x+q.s*a*side,q.y-.5],c)
+    if(a<edge+4.4&&b>edge-4.4){
+      if(a<edge-4.4)patch(a,edge-4.4,c);
+      if(b>edge+4.4)patch(edge+4.4,b,c);
+      return
+    }
+    const alpha=ctx.globalAlpha;
+    ctx.globalAlpha=alpha*visibility;
+    shape([p.x+p.s*a*side,p.y,p.x+p.s*b*side,p.y,q.x+q.s*(b+3*tilt)*side,q.y-.5,q.x+q.s*(a+3*tilt)*side,q.y-.5],c);
+    ctx.globalAlpha=alpha
   }
   for(let i=0;i<3;i++){
     if(bands[i+1].water<2||bands[i+1].t!==0)continue;
-    const a=[9,24,45][i],b=[24,45,70][i];
+    const a=start+[0,21,52][i],b=start+[21,52,102][i];
     patch(a,b,colors[Math.floor(noise(n+14,side*(i+1)*51,1)*5.99)]);
     patch(a,a+.53,'#667738');
-    for(let x=a+1;x<b;x+=2.38)patch(x,x+.28,'#584c2059');
+    for(let x=a+1;x<b;x+=p.s<3?8:3.4)patch(x,x+.28,'#584c2059');
     if(m%222<5)patch(a,b,'#7d8539')
   }
   if(bands[1].t===0&&bands[1].water>2&&j%74>=24&&j%74<41&&j%5===0&&col>.55){
-    const dist=10.6+noise(j,side,1)*3.85;
+    const dist=start+1.6+noise(j,side,1)*3.85;
+    if(abs(dist-edge)<5)return;
     resident(projectSide(p,side*dist),j+4,side,true)
   }
 }
@@ -270,7 +292,7 @@ function localDetails(items,p,point){
 function backRow(p,side,bands,hood,j){
   const k=noise(j*3,side*3,1),m=j*3;
   if(hood&&(streetBend(m)>0||!frontageClear(m,15)))return;
-  const x=p.x+side*p.s*(hood?abs(roadAxis(m,side))+42+k*52:47+k*49);
+  const x=p.x+side*p.s*(hood?abs(roadAxis(m,side))+34+k*83:32+k*126);
   if(bands[k<.3?3:4].water<1)return;
   const yard=yardAt(m);
   if(yard.home.leads.some(b=>yard.distance<b.reach&&abs((x-p.x)/p.s-leadAxis(b,m))<26))return;
@@ -284,12 +306,12 @@ function backRow(p,side,bands,hood,j){
     ctx.save();ctx.globalAlpha*=.21;
     box(u,v,width*p.s,high*p.s,district.sun);ctx.restore();
     box(x-3*p.s,v-1.45*p.s,6*p.s,1.45*p.s,district.trim);
-    if(district.style==='frost'||trip.streetSky.snow>.01){
-      ctx.save();ctx.globalAlpha*=max(trip.streetSky.snow,district.style==='frost'?.68:0);
+    if(settled(district.snow)>.01){
+      ctx.save();ctx.globalAlpha*=settled(district.snow);
       box(u,v-.35*p.s,width*p.s,.56*p.s,'#eaf7ff');ctx.restore()
     }
   }else if([1,4,6].includes(bands[3].t)||bands[3].t===0&&k>.68){
     const size=(6+k*11)*p.s;
-    ctx.drawImage(woodland(j,bands[3].t===6||trip.streetSky.snow>.55),x-size*2,p.y-size,size*4,size*1.04)
+    drawWoods(j,snowAt(m,side),x-size*2,p.y-size,size*4,size*1.04)
   }
 }
