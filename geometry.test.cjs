@@ -9,12 +9,13 @@ const scope=vm.createContext({
   clamp:(x,a,b)=>Math.max(a,Math.min(x,b)),sat:x=>Math.max(0,Math.min(1,x)),
   sceneIndex:(l,d)=>Math.max(0,l.points.findLastIndex(p=>p.len<=d)),
   surface:()=>({getContext:()=>({createImageData:()=>({})})}),
+  terrain:()=>0,altitude:()=>30,OPTICAL:3680,terrainNames:Array(10),
   PX:100,PY:100,W:100,H:100,unit:.1,state:{axes:{}},towns:[{x:0,y:0},{x:84,y:33}]
 });
-for(const file of ['stations','alignment','landview','traffic','junctions','overhead']){
+for(const file of ['stations','alignment','landview','traffic','junctions','overhead','network','interchange']){
   vm.runInContext(readFileSync(join(__dirname,file+'.js'),'utf8'),scope,{filename:file+'.js'})
 }
-const {towns,state,platformEnd,railwayCurve,loopAxis,forkAxis}=scope;
+const {towns,state,platformEnd,railwayCurve}=scope;
 const distanceXY=vm.runInContext("distanceXY",scope);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' differs from '+b);
 const [a,b]=towns;
@@ -56,16 +57,55 @@ state.axes={0:0,1:0};
 const invalid=nodes=>railwayCurve([a,...nodes,b],platformEnd(0,nodes),platformEnd(1,nodes.slice().reverse())).problem;
 assert.match(invalid([{x:5,y:2}]),/800/);
 assert.match(invalid([{x:9,y:1},{x:9.05,y:.7}]),/400/);
-const [length,spacing]=vm.runInContext('[switchLength,spacing]',scope);
-for(const side of [-1,1]){
-  for(const d of [-length,length])near(loopAxis({side},d),side>0?0:-spacing);
-  near(loopAxis({side},0),forkAxis({side},0));
-  for(let d=-length;d<=length;d++)near(loopAxis({side},d)+loopAxis({side:-side},-d),-spacing)
+const spacing=vm.runInContext('spacing',scope);
+for(const fly of [true,false])for(const side of [-1,1]){
+  const f={side,fly};
+  const axis=scope.forkAxis;
+  near(Math.abs(axis(f,0,0)-axis(f,0,1)),spacing);
+  for(let d=0;d<1700;d+=10)for(const lane of [0,1])
+    near(axis(f,d,lane)+axis({...f,side:-side},d,lane),-spacing)
 }
 // Record the projected wire origins without needing a canvas.
 const axes=[];
 scope.contactSpan=(p,q)=>axes.push([p.x,q.x]);
-scope.yardAt=()=>({offset:0});
+scope.yardAt=()=>({offset:0,home:{leads:[]}});
 scope.contactGrid({x:42,s:2},{x:49,s:1},3,6,scope.yardAt(),null,false);
 assert.deepEqual(axes,[[42,49],[42-2*spacing,49-spacing]]);
-console.log('Station tangents, curve radii, turnout symmetry and overhead wire offsets passed.');
+// A rotating spur must never create a route between two arms with
+// insufficient angle. The driving events must lie on the map tangencies.
+towns.push({name:'丙'});
+const straight=(a,b,n,point)=>({a,b,len:n*.04,points:Array.from({length:n+1},
+  (_,i)=>({...point(i),len:i*.04,t:0,h:30}))});
+const parent=straight(0,1,200,i=>({x:(i-100)*.4,y:0}));
+scope.tracks=[parent];
+state.stations=[0,1,2];state.spurs=[{a:2,parent:0,at:100}];
+scope.rememberEnds=()=>{};
+const paths=vm.runInContext('rideList',scope);
+for(let degrees=5;degrees<180;degrees++){
+  const h=degrees*Math.PI/180;
+  scope.restoreRail=()=>straight(2,-1,100,i=>({x:(100-i)*.4*Math.cos(h),y:(100-i)*.4*Math.sin(h)}));
+  scope.rebuildNetwork();
+  const layout=vm.runInContext('switches[0].layout',scope);
+  for(const [i,link] of layout.links.entries()){
+    if(link.angle<.72)assert.ok(!link.open);
+    if(link.angle>.8)assert.ok(link.open);
+    if(link.open)assert.ok(link.radius>=4);
+    assert.equal(paths().some(l=>l.a===i&&l.b===2),link.open)
+  }
+  for(const route of paths()){
+    for(let i=2;i<route.points.length;i++)
+      assert.ok(scope.withinRadius(...route.points.slice(i-2,i+1)),degrees+'° below minimum radius');
+    const forward=scope.turnoutEvents(route);
+    const back=scope.turnoutEvents(scope.reverseJourney(route)).reverse();
+    assert.equal(forward.length,paths().length-1);
+    if(route.b===1&&forward.length===2)near(forward[1].d-forward[0].d,layout.spread);
+    for(const [i,f] of forward.entries()){
+      const p=scope.along(route,f.d);
+      assert.ok(layout.links.some(l=>l.open&&[l.points[0],l.points.at(-1)].some(q=>distanceXY(p,q)<1e-6)));
+      near(f.d+back[i].d,route.len);
+      assert.equal(f.side,-back[i].side);assert.notEqual(f.forward,back[i].forward);
+      assert.equal(f.fly,back[i].fly)
+    }
+  }
+}
+console.log('144 station orientations, 175 junction angles, paired rails and overhead wire offsets passed.');

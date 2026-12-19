@@ -27,12 +27,12 @@ function corridorPlan(l){
     const plan=byRail.get(line);
     for(const k of ['streets','crossings'])for(const a of plan[k]){
       const m=pos(a.m);
-      if(onPart(m)&&!l.forks.some(f=>abs(f.d*OPTICAL-m)<670))
+      if(onPart(m)&&!trip.forks.some(f=>abs(f.m-m)<f.reach+120))
         result[k].push({...a,m,side:dir*a.side})
     }
     for(const h of plan.highways){
       const a=min(pos(h.start),pos(h.end)),b=max(pos(h.start),pos(h.end));
-      if(!onPart((a+b)/2)||l.forks.some(f=>f.d*OPTICAL>a-530&&f.d*OPTICAL<b+530))continue;
+      if(!onPart((a+b)/2)||trip.forks.some(f=>f.m>a-f.reach&&f.m<b+f.reach))continue;
       result.highways.push({...h,start:a,end:b,sign:h.sign*dir,side:h.side*dir,events:h.events.map(e=>({...e,m:pos(e.m)}))})
     }
   }

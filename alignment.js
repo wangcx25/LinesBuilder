@@ -28,12 +28,12 @@ function fitRadius(a,b,start,finish,radius){
   }
   return best
 }
-function railwayCurve(keys,start,finish){
+function railwayCurve(keys,start,finish,tangents=null){
   const last=keys.length-1,marks=keys.slice(),points=[];
   const axis=end=>Math.atan2(end.dy,end.dx);
   if(start)marks[0]=projectAlong(keys[0],axis(start),straightReach);
   if(finish)marks[last]=projectAlong(keys[last],axis(finish),straightReach);
-  const headings=marks.map((p,i)=>{
+  const headings=tangents||marks.map((p,i)=>{
     if(!i)return start?axis(start):azimuth(p,marks[1]);
     if(i===last)return finish?axis(finish)+Math.PI:azimuth(marks[i-1],p);
     const before=azimuth(marks[i-1],p);

@@ -149,9 +149,10 @@ function tick(now){
   const gate=trip.life.gates.find(g=>g.m>=trip.d*OPTICAL&&g.m-trip.d*OPTICAL<305);
   const connecting=yard.home.branch&&yard.distance>yard.home.extent&&yard.distance<yard.home.extent+500;
   const fly=yard.home.elevated&&yard.distance>350&&yard.distance<1403;
-  const passing=trip.forks.find(f=>f.m-trip.d*OPTICAL<480&&f.m-trip.d*OPTICAL> -switchLength-75);
+  const passing=trip.forks.find(f=>f.m-trip.d*OPTICAL<480&&f.m-trip.d*OPTICAL> -125);
+  const between=trip.forks.find(f=>!f.forward&&f.gap>0&&trip.d*OPTICAL>f.m-f.gap&&trip.d*OPTICAL<f.m);
   const crossingRoad=trip.corridor.crossings.find(b=>b.m-trip.d*OPTICAL<295&&b.m-trip.d*OPTICAL>-20);
-  const status=passing?passing.name+' '+switchStage(passing,trip.d*OPTICAL):crossingRoad?crossingRoad.code+' 高速跨线':isIce(t.x,t.y)?'冰封水域':fly?(yard.distance<740||yard.distance>1010?(grade>0?'联络线上桥':'联络线下桥'):'跨越正线'):yard.home.swap&&yard.distance<=yard.home.extent?'换端 · 左侧站台':connecting?yard.home.port+'端支线联络线':trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':yard.distance<yard.home.extent+244?yard.home.port+'端'+(yard.home.branch?'支线':'主线')+' · '+platformNo+'台':terrainNames[t.t]);
+  const status=passing?passing.name+' '+switchStage(passing,trip.d*OPTICAL):between?'距汇合 '+round((between.d-trip.d)*1000)+' m':crossingRoad?crossingRoad.code+' 高速跨线':isIce(t.x,t.y)?'冰封水域':fly?(yard.distance<740||yard.distance>1010?(grade>0?'联络线上桥':'联络线下桥'):'跨越正线'):yard.home.swap&&yard.distance<=yard.home.extent?'换端 · 左侧站台':connecting?yard.home.port+'端支线联络线':trip.works.stage(trip.d*OPTICAL)||(gate?'前方道口':yard.distance<yard.home.extent+244?yard.home.port+'端'+(yard.home.branch?'支线':'主线')+' · '+platformNo+'台':terrainNames[t.t]);
   $('#signals').innerHTML='<b>'+status+' · '+text+'</b><br>'+slope+'　制动 '+km(stopDist);
   const time=$('#trip em');
   time.textContent=(elapsed>limit?'晚点 ':'余时 ')+clockText(abs(limit-elapsed))+' · '+trip.traffic.end.port+'端进 '+trip.traffic.end.platform+' 台';

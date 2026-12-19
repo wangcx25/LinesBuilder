@@ -102,7 +102,7 @@ function outside(y,side){
   if(side>0)return shift-offset+(home.swap?extra:0);
   return -spacing-shift-offset-(home.swap?0:extra)
 }
-function leadAxis(lead,m){
+function leadAxis(lead,m,mate=false){
   const y=yardAt(m),d=y.distance;
   const f=smooth((d-lead.start)/lead.split);
   const near=outside(y,lead.entry);
@@ -113,7 +113,8 @@ function leadAxis(lead,m){
   const start=lead.cross?920:min(465,lead.ready+(lead.reach-lead.ready)*.13);
   const away=max(0,d-start),room=max(1,lead.reach-start);
   const turn=lead.cross?.00176:max(.00095,.69/room);
-  return base+lead.offset*f*sign+lead.side*away*away*turn
+  const twin=mate?blend(outside(y,-lead.entry)-near,-lead.entry*spacing,f):0;
+  return base+lead.offset*f*sign+lead.side*away*away*turn+twin
 }
 function turnout(m){
   const y=yardAt(m),{home,distance,shift,offset}=y;
@@ -124,7 +125,7 @@ function turnout(m){
     for(let i=0;i<home.count-1;i++)offsets.push(outer+(home.swap?1:-1)*i*platformPitch*shift/spacing)
   }
   for(const lead of home.leads)
-    if(distance>lead.start&&distance<lead.start+lead.split+2)offsets.push(leadAxis(lead,m));
+    if(distance>lead.start&&distance<lead.start+lead.split+2)offsets.push(leadAxis(lead,m),leadAxis(lead,m,true));
   return offsets
 }
 function roadside(m,side){

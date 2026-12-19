@@ -279,7 +279,14 @@ function backRow(p,side,bands,hood,j){
     const u=x-width*p.s*.5,v=p.y-high*p.s;
     ctx.drawImage(pic,u,v,width*p.s,high*p.s);
     box(u,v,width*p.s*.33,high*p.s,'#1e344660');
-    box(x-3*p.s,v-1.45*p.s,6*p.s,1.45*p.s,'#81909a')
+    const district=trip.styles[hood.id];
+    ctx.save();ctx.globalAlpha*=.21;
+    box(u,v,width*p.s,high*p.s,district.sun);ctx.restore();
+    box(x-3*p.s,v-1.45*p.s,6*p.s,1.45*p.s,district.trim);
+    if(district.style==='frost'||trip.streetSky.snow>.01){
+      ctx.save();ctx.globalAlpha*=max(trip.streetSky.snow,district.style==='frost'?.68:0);
+      box(u,v-.35*p.s,width*p.s,.56*p.s,'#eaf7ff');ctx.restore()
+    }
   }else if([1,4].includes(bands[3].t)||bands[3].t===0&&k>.68){
     const size=(6+k*11)*p.s;
     ctx.drawImage(scenery.atlas.woods[j%4],x-size*2,p.y-size,size*4,size*1.04)

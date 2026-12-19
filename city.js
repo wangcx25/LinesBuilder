@@ -74,7 +74,7 @@ function umbrella(k,coat,skin,stroke){
   disk(0,-.39,.032,'#24343d');ctx.restore()
 }
 function drawBlock(p,point,block){
-  const {m,side,id,level,near,kind,variant:k}=block;
+  const {m,side,id,level,near,kind,variant:k}=block,district=trip.styles[id];
   const q=point(p.z+20),pop=towns[id].pop,name=towns[id].name.replace(/[市镇]$/,'');
   const base=projectSide(p,side*near),end=projectSide(q,side*near);
   if(side*base.x>(side===1?view.width:0)+16*p.s&&side*end.x>(side===1?view.width:0)+16*q.s)return;
@@ -106,14 +106,14 @@ function drawBlock(p,point,block){
     for(let i=0;i<7;i++){
       const a=point(p.z+18-i*2.45),size=(6+(i+k)%4)*a.s;
       const u=a.x+side*(near+4+(i*7)%11)*a.s;
-      ctx.drawImage(scenery.oak,u-size*.4,a.y-size,size*.8,size)
+      townTree(id,u,a.y,size,i+k)
     }
     ctx.save();ctx.translate(left,y);ctx.scale(s,s);
     rect(0,-.74,width,.74,'#b8a880');
     for(let i=0;i<width;i+=.54)rect(i,-1.8,.08,1.1,'#34504c');
     rect(0,-1.78,width,.08,'#34504c');
     for(const a of [1,width-2])rect(a,-3,1,3,'#ccba9a');
-    sign(name+' · '+['滨水公园','人民公园','芳草园'][k%3],'#286650',-4.24,1.6);
+    sign(name+' · '+district.park,'#286650',-4.24,1.6);
     ctx.restore();return
   }
   cityBlock(base,end,side,id,m/3,width,floors);
@@ -146,7 +146,7 @@ function drawBlock(p,point,block){
     rect(1,-2.9,3.2,2.64,'#de3e25');rect(1.2,-2.57,2.8,1.22,'#263748');
     rect(1.5,-3.12,2.2,.25,'#377fb1');rect(1,-.76,3.2,.25,'#fff8d3')
   }else if(kind==='estate'){
-    const title=['锦绣家园','云栖花苑','金桂小区','兰亭雅苑','新城里','澜庭花园'][k%6];
+    const title=k%2?district.estate:['锦绣家园','云栖花苑','金桂小区','兰亭雅苑','新城里','澜庭花园'][k%6];
     for(const x of [.4,width-1.8])rect(x,-4,1.4,4,'#6b5b51');
     sign(title,'#544941',-4.75,1.85);
     for(let i=0;i<width;i+=.49)rect(i,-1.92,.087,1.92,'#314749');
@@ -164,7 +164,7 @@ function drawBlock(p,point,block){
     disk(width/2,-7,.57,'#f8f0dc');rect(width/2-.043,-7.42,.086,.43,color);rect(width/2,-7,.31,.086,color)
   }else{
     const shops=[['山河书店','#2f615a'],['鲜果超市','#558043'],['四季花坊','#975e79'],['同康药房','#26796b'],['南街面馆','#a33e2f'],['站前便利店','#265482']];
-    const [title,color]=shops[k%shops.length];
+    const [title,color]=k%3===0?[district.shop,district.trim]:shops[k%shops.length];
     storefront(color);sign(title,color,-5.83,2.28);
     for(let i=0;i<16;i++)rect(width*i/16,-3.6,width/16,.57,i%2?'#f1e1c0':color);
     if(kind==='snack'){
@@ -209,7 +209,7 @@ function streetMileage(total){
 function streetScale(m){
   return Math.hypot(1,(streetBend(m+1)-streetBend(m-1))*.5)
 }
-function streetSurface(p,q,side,m){
+function streetSurface(p,q,side,m,id){
   const a=roadAxis(m,side),b=roadAxis(m+3,side);
   const x=p.x+a*p.s,u=q.x+b*q.s;
   const sa=streetScale(m)*p.s,sb=streetScale(m+3)*q.s;
@@ -220,8 +220,9 @@ function streetSurface(p,q,side,m){
   strip(-2.62,2.62,'#656d70');
   if(m%9<4)strip(-.055,.055,'#f7d28b');
   if(weatherLevel('雨')>.02){
-    ctx.globalAlpha*=weatherLevel('雨')*.46;
-    strip(-2.6,2.6,'#2c4557');strip(-1.37,-1.15,'#a0b4c0');strip(1.16,1.38,'#a0b4c0')
+    ctx.save();ctx.globalAlpha*=weatherLevel('雨')*.46;
+    strip(-2.6,2.6,'#2c4557');strip(-1.37,-1.15,'#a0b4c0');strip(1.16,1.38,'#a0b4c0');ctx.restore()
   }
+  weatheredStreet(strip,id,m);
   ctx.restore()
 }

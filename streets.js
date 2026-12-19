@@ -88,6 +88,14 @@ function resident(p,k,dir,working=false){
     stroke(.19,-.57,x,y,'#815734',.05);stroke(x,y,x-.19,y+.084,'#313940',.084);
     stroke(.18,-.37,.51,-.125,coat,.117);stroke(.51,-.125,.61,.09,skin,.088)
   }else{
+    const {snow,dust}=trip.streetSky;
+    if(snow+dust>.01){
+      ctx.save();ctx.globalAlpha*=sat(snow+dust);
+      stroke(-.11,-.6,.17,-.6,'#c94d33',.105);
+      stroke(-.085,-.61,-.11,-.36,'#aa392f',.082);
+      disk(-.022,-.89,.137,coat);stroke(-.157,-.86,.125,-.86,'#f1e7cf',.052);
+      ctx.restore()
+    }
     if(weatherLevel('雨')>.018)umbrella(k,coat,skin,stroke);
     else{
       stroke(-.05,-.46,-step,-.18,coat,.119);

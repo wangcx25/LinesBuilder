@@ -137,8 +137,8 @@ function prepareScene(){
   enterWeather();
   trip.traffic=timetable(l);
   trip.works=structures(l,gradeProfile(l),trip.traffic);trip.grade=trip.works.grade;
-  trip.forks=(l.forks||[]).map(f=>({...f,m:f.d*OPTICAL}));
-  for(const f of trip.forks)trip.works.flatten(f.m-490,f.m+490,145);
+  trip.forks=turnoutEvents(l);
+  for(const f of trip.forks)trip.works.flatten(f.lo,f.hi,115);
   trip.fields=surroundings(l);
   trip.crowdA=crowd(l.a,l);trip.crowdB=crowd(l.b,l);
   // Also render towns passed without a scheduled stop.
@@ -150,6 +150,7 @@ function prepareScene(){
     }
     return nearest?{id:nearest.id,level}:null
   });
+  trip.styles=towns.map(localArchitecture);
   trip.streets=planStreets(l);trip.mileage=streetMileage(trip.traffic.total);
   trip.corridor=corridorPlan(l);
   trip.details=districtPlan(l);
@@ -176,14 +177,8 @@ function prepareScene(){
     let h=direction(l,m*10/OPTICAL),last=angles.at(-1)??h;
     angles.push(last+Math.atan2(Math.sin(h-last),Math.cos(h-last)))
   }
-  // Concentrate part of the heading change at the turnout, easing the
-  // curvature back to the surveyed heading on either side.
-  for(const f of trip.forks)if(f.turn){
-    for(let k=max(0,Math.floor(f.m/10)-65);k<min(angles.length,f.m/10+65);k++){
-      const d=k*10-f.m;
-      angles[k]+=f.turn*.155*(smooth((d+115)/230)-smooth((d+630)/1260))
-    }
-  }
+  // Junction bends are already in the measured alignment. Never add a
+  // second artificial turn at the nominal map intersection.
   trip.bends=angles
 }
 // A section begins at its first sample and ends at the start of the next one.
@@ -195,6 +190,7 @@ function sceneIndex(l,d){
 }
 function drawDrive(){
   const {l,d,bends}=trip,position=d*OPTICAL;
+  trip.streetSky=streetWeather();
   let w=min(1750,view.clientWidth),h=round(w*view.clientHeight/view.clientWidth);
   if(view.width!==w||view.height!==h){view.width=w;view.height=h}
   use(view);ctx.imageSmoothingEnabled=true;
@@ -233,7 +229,7 @@ function drawDrive(){
   const waterRow=shoreRenderer(l,position,w,rows[limitZ],F);
   const frameLife=lifeFrame(position,point),rapid=motorwayFrame(position);
   const bridges=trip.corridor.crossings.filter(b=>b.m>position-12&&b.m<position+limitZ);
-  const forks=trip.forks.filter(f=>abs(f.m-position)<limitZ+670);
+  const forks=trip.forks.filter(f=>f.hi>=position&&f.lo<=position+limitZ);
   const indexAt=z=>sceneIndex(l,(position+z)/OPTICAL);
   let terrainAt=z=>l.points[indexAt(z)].t;
   let remain=(l.len-d)*OPTICAL;
@@ -256,6 +252,7 @@ function drawDrive(){
       ctx.drawImage(grass,round((640-span)*.5),screen,span,1,0,y,w,1);
       ctx.globalAlpha=1
     }
+    if(trip.neighborhoods[idx])streetVerge(trip.neighborhoods[idx],y,w);
     if(surfaceType!==2)waterRow(gp,y,gm,screen,gravel,groundRows[limitZ]);
     if(t===2)box(x-8.3*s,y,12*s,1,'#3a3c3c');
     else if(t===3||t===9||elevatedAt(m)>.25)box(x-(spacing+2.85)*s,y,(spacing+5.7)*s,1,'#777670');
@@ -277,8 +274,10 @@ function drawDrive(){
     }
     for(const f of forks){
       const delta=(m-f.m)*(f.forward?1:-1);
-      if(abs(delta)<switchLength)offsets.unshift(loopAxis(f,delta));
-      if(delta>0&&delta<540)offsets.unshift(forkAxis(f,delta))
+      if(delta>0&&delta<f.reach){
+        offsets.unshift(forkAxis(f,delta,0));
+        if(!f.fly||delta<345||delta>1404)offsets.unshift(forkAxis(f,delta,1))
+      }
     }
     for(const lateral of offsets){
       const center=x+lateral*s;
@@ -426,7 +425,7 @@ function drawDrive(){
     const actors=frameLife.actors.get(j);
     const overWater=t===3||t===9;
     const fastRoad=rapid.roads.find(h=>m>=h.start&&m<h.end);
-    const fork=forks.find(f=>abs(m-f.m)<560);
+    const fork=forks.find(f=>m>=f.lo&&m<=f.hi);
     const roadBridge=bridges.find(b=>round((b.m+10)/3)===j);
     const viaduct=yard.home.elevated&&flyHeight(yard.distance)>.25;
     const clipped=viaduct||(!hood&&!overWater&&trip.works.height(m)>1.28)||actors?.some(a=>a.type==='boat');
@@ -441,7 +440,7 @@ function drawDrive(){
         for(const b of trip.blocks.get(j)||[])drawBlock(p,groundPoint,b);
         if(trip.streets[indexAt(z)]){
           const q=groundPoint(z+3);
-          for(const side of [-1,1])streetSurface(p,q,side,m)
+          for(const side of [-1,1])streetSurface(p,q,side,m,hood.id)
         }
       }
       if(!fastRoad&&!frameLife.nearGates.some(g=>abs(m-g.m)<14))localDetails(trip.details.get(j),p,groundPoint)
@@ -450,12 +449,12 @@ function drawDrive(){
       // Leave an open sight line along the third track.
       if(j%6===0)for(const side of [-1,1]){
         const u=side*(32+noise(j,side,7)*32),d=(m-fork.m)*(fork.forward?1:-1);
-        if(d>0&&abs(u-forkAxis(fork,d))<28||trip.fields[indexAt(z)][side===1?'right':'left'][1].water<1)continue;
+        if(d>0&&(abs(u-forkAxis(fork,d,0))<28||abs(u-forkAxis(fork,d,1))<28)||trip.fields[indexAt(z)][side===1?'right':'left'][1].water<1)continue;
         const size=(8+noise(side,j,2)*6)*s;
         if(t===6)ctx.drawImage(scenery.fir,x+u*s-size*.33,y-size,.66*size,size);
         else if(t!==5)ctx.drawImage(scenery.atlas.woods[j%4],x+u*s-size*1.8,y-size,size*3.6,size)
       }
-      countrySwitch(fork,m,point,position,j)
+      countrySwitch(fork,m,point,position,j,groundPoint)
     }
     if(roadBridge)expressBridge(roadBridge,point,position);
     if(yard.home.leads.length&&m<trip.traffic.total){
@@ -490,7 +489,8 @@ function drawDrive(){
             const u=x+side*8.4*s;
             box(u,y-5.8*s,.1*s,5.8*s,'#556363');
             box(u,y-5.8*s,side*1.31*s,.12*s,'#374852');
-            box(u+side*.74*s,y-5.72*s,side*.63*s,.16*s,'#ffe5ae')
+            box(u+side*.74*s,y-5.72*s,side*.63*s,.16*s,'#ffe5ae');
+            streetLamp(u+side*s,y-5.6*s,s)
           }
           for(const height of [.38,.82]){
             shape([x+side*4.3*s,y-s*height,q.x+side*4.3*q.s,q.y-height*q.s],'#5a6565',true,max(.65,.06*s))
@@ -498,7 +498,7 @@ function drawDrive(){
           box(x+side*4.3*s,y-.96*s,.073*s,.96*s,'#455455');
           if(j%6!==1)continue;
           const size=s*3.4;
-          ctx.drawImage(scenery.oak,x+side*5.6*s-size*.4,y-size*.95,size*.8,size);
+          townTree(hood.id,x+side*5.6*s,y,size*(trip.styles[hood.id].style==='sand'?1.67:1.15),j);
           continue
         }
         const bands=side===1?trip.fields[indexAt(z)].right:trip.fields[indexAt(z)].left;
@@ -537,7 +537,7 @@ function drawDrive(){
       }
       if(clipped)ctx.restore();
     }
-    const supports=j%10===0&&!station&&!clearSpan&&(!fork||abs(m-fork.m+switchLength+68)>25)&&(!yard.home.leads.length||yard.distance>1260)&&
+    const supports=j%10===0&&!station&&!clearSpan&&(!fork||abs(m-fork.m+68)>25)&&(!yard.home.leads.length||yard.distance>1260)&&
       yard.distance>yard.home.extent+255&&!frameLife.nearGates.some(g=>abs(m-g.m)<8);
     contactGrid(rail,point(z+3),m,m+3,yard,fork,supports);
     if(actors)for(const actor of actors)if(actor.type==='bird'||actor.type==='gate')drawStreetActor(actor,position,point);

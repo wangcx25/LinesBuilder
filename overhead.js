@@ -33,20 +33,24 @@ function contactGrid(rail,q,m,end,yard,fork,supports,inside=false){
   on(-spacing-yard.offset,-spacing-far.offset);
   if(abs(yard.offset)>.06||abs(far.offset)>.06)on(-yard.offset,-far.offset);
   if(inside)return;
-  if(fork){
-    const d=m-fork.m,t=end-fork.m,sense=fork.forward?1:-1;
-    if(min(abs(d),abs(t))<switchLength)on(loopAxis(fork,d),loopAxis(fork,t));
-    if(max(d*sense,t*sense)>0&&min(d*sense,t*sense)<540)
-      on(forkAxis(fork,max(0,d*sense)),forkAxis(fork,max(0,t*sense)))
+  if(!inside)for(const lead of yard.home.leads){
+    const d=yard.distance-lead.start;
+    if(d>0&&d<lead.split)for(const mate of [false,true])
+      on(leadAxis(lead,m,mate),leadAxis(lead,end,mate))
+  }
+  const d=fork?(m-fork.m)*fork.sense:-Infinity;
+  const axes=[0,-spacing];
+  if(fork&&d>=0&&d<fork.reach){
+    for(const lane of [0,1]){
+      if(lane&&fork.fly&&d>=340&&d<=1406)continue;
+      const off=forkAxis(fork,d,lane);axes.push(off);
+      on(off,forkAxis(fork,max(0,d+(end-m)*fork.sense),lane))
+    }
   }
   if(!supports)return;
-  if(fork&&abs(m-fork.m)<switchLength+38){
-    // A portal spans the interlocked area. No pole stands between diverging rails.
-    const side=fork.side,d=(m-fork.m)*(fork.forward?1:-1);
-    const wide=d>0?abs(forkAxis(fork,d)-loopAxis(fork,0)):0;
-    const width=wide<11?wide+8.55:8.55;
-    const left=rail.x-(spacing+(side<0?width:3.25))*rail.s;
-    const right=rail.x+(side>0?width:3.25)*rail.s;
+  if(fork&&d>=-25&&d<106){
+    const left=rail.x+(min(...axes)-3.25)*rail.s;
+    const right=rail.x+(max(...axes)+3.25)*rail.s;
     const {s,y}=rail;
     for(const x of [left,right]){
       box(x-.12*s,y-7.25*s,.24*s,7.25*s,'#405159');
@@ -54,8 +58,6 @@ function contactGrid(rail,q,m,end,yard,fork,supports,inside=false){
     }
     box(left,y-7.25*s,right-left,.23*s,'#425057');
     box(left,y-7.25*s,right-left,.055*s,'#b8c0be');
-    const axes=[0,-spacing,loopAxis(fork,m-fork.m)];
-    if(d>0&&wide<11)axes.push(forkAxis(fork,d));
     for(const off of axes)box(rail.x+s*(off-.036),y-7.05*s,.072*s,.6*s,'#344850')
   }else{
     const reach=trip.works.height(m)>1.4?2.44:3.25;

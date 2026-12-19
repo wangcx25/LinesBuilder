@@ -49,6 +49,7 @@ function facade(i){
   return c
 }
 function cityBlock(p,q,side,id,j,width,floors){
+  const district=trip.styles[id];
   const high=noise(j*91,side*57+id,6);
   const pic=scenery.houses[min(7,floors-2)+(high<.5?0:8)],height=floors*3.2;
   const ax=p.x,bx=q.x;
@@ -56,7 +57,7 @@ function cityBlock(p,q,side,id,j,width,floors){
   function strip(a,b,col){
     shape([...corner(p,ax,a),...corner(q,bx,a),...corner(q,bx,b),...corner(p,ax,b)],col)
   }
-  strip(0,height,side>0?'#a9a397':'#868481');
+  strip(0,height,side>0?district.sun:district.shade);
   for(let i=0;i<floors;i++){
     strip(i*3.2+.81,i*3.2+2.44,'#425363');
     strip(i*3.2+.69,i*3.2+.9,'#c4bfb0')
@@ -65,23 +66,20 @@ function cityBlock(p,q,side,id,j,width,floors){
     let f=i/6,g=f+.065;
     const line=t=>[ax+(bx-ax)*t,p.y+(q.y-p.y)*t];
     const roof=t=>[line(t)[0],line(t)[1]-height*(p.s+(q.s-p.s)*t)];
-    shape([...line(f),...line(g),...roof(g),...roof(f)],side>0?'#aea99e':'#87837c')
+    shape([...line(f),...line(g),...roof(g),...roof(f)],side>0?district.sun:district.shade)
   }
   // Shop windows wrap around the street-facing wall.
   strip(.12,2.98,'#253846');
   strip(.53,2.44,high<.42?'#51707d':'#627676');
   strip(2.41,2.53,high<.38?'#f4c986':'#bed0c9');
-  strip(2.72,3.28,['#356961','#903e2d','#594e44','#305878'][j%4]);
+  strip(2.72,3.28,district.trim);
   for(let i=0;i<8;i++){
     const t=i/8,u=blend(ax,bx,t),v=blend(p.y,q.y,t),k=blend(p.s,q.s,t);
     box(u,v-k*2.71,max(1,.091*k),k*2.54,'#253e4b')
   }
   const x=side<0?ax-width*p.s:ax;
   ctx.drawImage(pic,x,p.y-height*p.s,width*p.s,height*p.s);
-  if(floors<4){
-    shape([x-1,p.y-height*p.s,x+width*p.s*.5,p.y-(height+2.1)*p.s,x+width*p.s+1,p.y-height*p.s],high<.6?'#90493c':'#595752');
-    shape([ax,p.y-height*p.s,bx,q.y-height*q.s,bx+side*width*.5*q.s,q.y-(height+2.1)*q.s,ax+side*width*.5*p.s,p.y-(height+2.1)*p.s],'#624942')
-  }else box(x+width*p.s*.25,p.y-(height+1.2)*p.s,width*p.s*.4,p.s*1.2,'#9a958d')
+  townRoof(p,q,side,id,width,floors,j)
 }
 function crowd(id,l){
   const n=passengers(id,l),r=random(state.seed^Math.imul(id+1,195311));
@@ -150,7 +148,11 @@ function platform(p,q,j,id,people,origin,point){
     ctx.font='bold '+max(2,s*.421)+'px sans-serif';ctx.fillStyle=white;platformBoard(towns[id].name+' · '+yardAt(j*3).home.platform+'台',u+.14*s,y-3.64*s,2.89*s,yardAt(j*3).home.swap)
   }
   slab(1.92,8.7,4.68,4.8,'#435461');slab(1.92,1.92,4.68,5.03,'#bcc5c6');
-  slab(1.91,1.91,4.72,4.82,'#207372');slab(2.6,2.75,4.66,4.66,'#fff6cf');
+  slab(1.91,1.91,4.72,4.89,trip.styles[id].trim);
+  const cover=max(trip.styles[id].style==='frost'?.58:0,trip.streetSky.snow);
+  ctx.save();ctx.globalAlpha*=cover;
+  slab(1.9,1.9,4.95,5.13,'#e4f4ff');slab(1.82,2.02,.88,.88,'#edf6fc');ctx.restore();
+  slab(2.6,2.75,4.66,4.66,'#fff6cf');
   const extent=yardAt(j*3).home.extent;
   for(let i=people.length-1;i>=0;i--){
     const rider=people[i];
@@ -253,7 +255,9 @@ function weatherLayer(w,h,horizon,weather,opacity){
     fog?['#b4c4cde0','#d9e1e6f2','#d2dce040']:['#7f98abd9','#cddae4bd','#dde8f050'];
   const g=ctx.createLinearGradient(0,0,0,h);
   g.addColorStop(0,shades[0]);g.addColorStop(sat(horizon/h),shades[1]);g.addColorStop(.85,shades[2]);
+  ctx.globalAlpha=opacity*(storm?1:snow?.58:fog?.8:sand?.86:1);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  ctx.globalAlpha=opacity;
   if(!fog){
     const r=random(state.seed^4823);
     for(let i=0;i<(storm?850:sand?560:rain?340:230);i++){

@@ -378,3 +378,9 @@ dialog.paper.moved,.welcome dialog.setup.moved,#info.moved,#trip.moved,#dwell.mo
 .transfers,.anchorReadout{line-height:1.65;font-weight:600}
 .anchorReadout{background:#e1f0eb}
 @media(max-width:1080px){.axisRow span{white-space:normal}.axisRow{padding:5px;gap:3px}.axisRow i{display:none}}
+
+@media(min-width:901px){#info{max-height:calc(100% - 22px);overflow:auto}}
+.directions{font-size:12px;background:#eff4eb;border-radius:7px;border:1px solid #c6d6ce;padding:7px 9px;margin:6px 0;line-height:1.7}
+.directions div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px}
+.directions .pass{color:#12695d}.directions .blocked{color:#a1402d}
+.junctionPlan{display:block;height:auto;width:100%;border-radius:8px;background:#143841;fill:#fff5d7;font-size:12px;font-weight:700}
